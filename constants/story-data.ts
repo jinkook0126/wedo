@@ -48,4 +48,18 @@ export const initialPosts: StoryPost[] = [
     caption: '바다를 보며 나란히 앉아 있던 오후. 아무 말 없이도 충분했던 우리만의 시간.',
     comments: [{ id: 'c2', author: '지현', text: '이 순간이 제일 좋았어.' }],
   },
+  {
+    id: 'p3',
+    author: '지현',
+    avatar: COVER_PHOTO_URI,
+    place: '첫 캠핑',
+    when: '10월 18일',
+    photos: [COVER_PHOTO_URI, BAKERY_PHOTO_URI, COVER_PHOTO_URI],
+    caption: '텐트를 처음으로 둘이서 쳤어요.',
+    comments: [{ id: 'c3', author: '진국', text: '다음 캠핑도 우리 둘이 가자.' }],
+  },
 ];
+
+export function findStoryPost(id: string) {
+  return initialPosts.find((post) => post.id === id);
+}

@@ -22,6 +22,9 @@ const ICONS = {
   plus: { ios: 'plus', android: 'add', web: 'add' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
   pin: { ios: 'pin.fill', android: 'push_pin', web: 'push_pin' },
+  pinOutline: { ios: 'pin', android: 'push_pin', web: 'push_pin' },
+  pencil: { ios: 'pencil', android: 'edit', web: 'edit' },
+  trash: { ios: 'trash', android: 'delete', web: 'delete' },
 } satisfies Record<string, SymbolViewProps['name']>;
 
 export type AppIconName = keyof typeof ICONS;

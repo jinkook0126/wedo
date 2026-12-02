@@ -5,7 +5,10 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
+import { MemosProvider } from '@/components/memo/MemosProvider';
 import { useColorScheme } from '@/components/useColorScheme';
+import { OverlayHost } from '@/components/ui/OverlayHost';
+import { palette } from '@/constants/theme';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -48,12 +51,20 @@ function RootLayoutNav() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <Stack>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-        </Stack>
-      </ThemeProvider>
+      <OverlayHost>
+        <MemosProvider>
+          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <Stack>
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen
+                name="memo/[id]"
+                options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+              />
+              <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+            </Stack>
+          </ThemeProvider>
+        </MemosProvider>
+      </OverlayHost>
     </GestureHandlerRootView>
   );
 }

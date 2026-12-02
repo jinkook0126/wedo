@@ -8,15 +8,17 @@ type Props = {
   tone?: Tone;
   round?: boolean;
   checkedColor?: string;
+  borderColor?: string;
 };
 
-export function Checkbox({ checked, tone = 'accent', round = false, checkedColor }: Props) {
+export function Checkbox({ checked, tone = 'accent', round = false, checkedColor, borderColor }: Props) {
   const fill = checkedColor ?? toneColors[tone].fg;
   return (
     <View
       style={[
         styles.box,
         round && styles.round,
+        { borderColor: borderColor ?? palette.line },
         checked && { backgroundColor: fill, borderColor: fill },
       ]}>
       {checked && <AppIcon name="check" color="#FFFFFF" size={14} />}
