@@ -3,17 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 
-import {
-  ChoiceChips,
-  FormSheet,
-  SheetField,
-  SheetInput,
-  SheetLayout,
-} from '@/components/ui/FormSheet';
+import { FormSheet } from '@/components/ui/FormSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
-import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
-import { BUCKET_TAGS, MEMBERS, type BucketItem } from '@/constants/memo-data';
+import { BUCKET_TAGS, type BucketItem } from '@/constants/memo-data';
 import { findStoryPost } from '@/constants/story-data';
 import { palette, radius } from '@/constants/theme';
 import { formatFullDate, fromDateKey, toDateKey } from '@/lib/date';
@@ -23,8 +16,6 @@ type SheetProps<T> = {
   onClose: () => void;
   onSave: (value: T) => void;
 };
-
-type FormProps<T> = Omit<SheetProps<T>, 'visible'>;
 
 const DESTRUCTIVE = '#E15B4A';
 
@@ -283,55 +274,6 @@ function BucketChips({ value, onChange }: { value: string; onChange: (value: str
         );
       })}
     </View>
-  );
-}
-
-export type NewTodo = { title: string; shared: boolean; assignee: string };
-
-const TODO_KINDS = [
-  { value: 'shared', label: '함께할 일' },
-  { value: 'each', label: '서로할 일' },
-] as const;
-
-export function AddTodoSheet({ visible, onClose, onSave }: SheetProps<NewTodo>) {
-  return (
-    <FormSheet visible={visible} onClose={onClose}>
-      <TodoForm onClose={onClose} onSave={onSave} />
-    </FormSheet>
-  );
-}
-
-function TodoForm({ onClose, onSave }: FormProps<NewTodo>) {
-  const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<(typeof TODO_KINDS)[number]['value']>('shared');
-  const [assignee, setAssignee] = useState<string>(MEMBERS[0]);
-  const shared = kind === 'shared';
-  const canSave = title.trim().length > 0;
-
-  return (
-    <SheetLayout
-      title="할 일 추가"
-      onClose={onClose}
-      canSave={canSave}
-      onSave={() => onSave({ title: title.trim(), shared, assignee: shared ? '함께' : assignee })}>
-      <SheetField label="할 일">
-        <SheetInput
-          value={title}
-          onChangeText={setTitle}
-          placeholder="예: 주말 장보기"
-          maxLength={40}
-          returnKeyType="done"
-        />
-      </SheetField>
-      <SheetField label="구분">
-        <SegmentedTabs options={TODO_KINDS} value={kind} onChange={setKind} />
-      </SheetField>
-      {!shared && (
-        <SheetField label="담당자">
-          <ChoiceChips options={MEMBERS} value={assignee} onChange={setAssignee} />
-        </SheetField>
-      )}
-    </SheetLayout>
   );
 }
 

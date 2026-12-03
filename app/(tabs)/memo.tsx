@@ -12,13 +12,8 @@ import {
 } from '@/components/memo/AchievementToast';
 import { MemoContextMenu } from '@/components/memo/MemoContextMenu';
 import { MemoGrid, type CardAnchor } from '@/components/memo/MemoGrid';
-import {
-  AddBucketSheet,
-  AddTodoSheet,
-  EditBucketSheet,
-  type NewBucketItem,
-  type NewTodo,
-} from '@/components/memo/MemoSheets';
+import { AddBucketSheet, EditBucketSheet, type NewBucketItem } from '@/components/memo/MemoSheets';
+import { AddTodoSheet, EditTodoSheet, type NewTodo } from '@/components/memo/TodoSheets';
 import { MemoTabs } from '@/components/memo/MemoTabs';
 import { useMemos } from '@/components/memo/MemosProvider';
 import { SharedTodos } from '@/components/memo/SharedTodos';
@@ -48,10 +43,6 @@ const ADD_LABELS: Record<TabValue, string> = {
   memo: '메모 추가',
   todo: '할 일 추가',
 };
-
-function toggleDone<T extends { id: string; done: boolean }>(items: T[], id: string) {
-  return items.map((item) => (item.id === id ? { ...item, done: !item.done } : item));
-}
 
 function todayStamp() {
   const now = new Date();
@@ -100,6 +91,8 @@ export default function MemoScreen() {
   const [achievedToast, setAchievedToast] = useState(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [todos, setTodos] = useState<SharedTodo[]>(initialSharedTodos);
+  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
+  const editingTodo = todos.find((item) => item.id === editingTodoId) ?? null;
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -128,9 +121,20 @@ export default function MemoScreen() {
     closeSheet();
   };
 
-  const addTodo = (todo: NewTodo) => {
+  const addTodo = (todo: NewTodo, keepOpen = false) => {
     setTodos((prev) => [...prev, { id: `t${Date.now()}`, ...todo, done: false }]);
-    closeSheet();
+    if (!keepOpen) closeSheet();
+  };
+
+  const toggleTodo = (id: string) => {
+    setTodos((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        return item.done
+          ? { ...item, done: false, completedAt: undefined }
+          : { ...item, done: true, completedAt: todayStamp() };
+      }),
+    );
   };
 
   const openAdd = () => {
@@ -242,7 +246,20 @@ export default function MemoScreen() {
           />
         )}
         {tab === 'todo' && (
-          <SharedTodos items={todos} onToggle={(id) => setTodos((prev) => toggleDone(prev, id))} />
+          <SharedTodos
+            items={todos}
+            onToggle={toggleTodo}
+            onPress={(item) => setEditingTodoId(item.id)}
+            onDelete={(id) => {
+              setTodos((prev) => prev.filter((item) => item.id !== id));
+              setEditingTodoId((current) => (current === id ? null : current));
+            }}
+            onClearDone={(ids) => {
+              const remove = new Set(ids);
+              setTodos((prev) => prev.filter((item) => !remove.has(item.id)));
+              setEditingTodoId((current) => (current && remove.has(current) ? null : current));
+            }}
+          />
         )}
       </ScrollView>
 
@@ -277,7 +294,25 @@ export default function MemoScreen() {
           setEditingBucket(null);
         }}
       />
-      <AddTodoSheet visible={openSheet === 'todo'} onClose={closeSheet} onSave={addTodo} />
+      <AddTodoSheet
+        visible={openSheet === 'todo'}
+        onClose={closeSheet}
+        onSave={(todo) => addTodo(todo)}
+        onSaveAndContinue={(todo) => addTodo(todo, true)}
+      />
+      <EditTodoSheet
+        visible={editingTodo != null}
+        item={editingTodo}
+        onClose={() => setEditingTodoId(null)}
+        onSave={(id, value) => {
+          setTodos((prev) => prev.map((item) => (item.id === id ? { ...item, ...value } : item)));
+          setEditingTodoId(null);
+        }}
+        onDelete={(id) => {
+          setTodos((prev) => prev.filter((item) => item.id !== id));
+          setEditingTodoId(null);
+        }}
+      />
     </SafeAreaView>
   );
 }
