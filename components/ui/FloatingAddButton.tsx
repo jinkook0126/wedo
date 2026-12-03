@@ -8,15 +8,16 @@ export const FAB_SIZE = 56;
 type Props = {
   onPress: () => void;
   accessibilityLabel: string;
+  bottom?: number;
 };
 
-export function FloatingAddButton({ onPress, accessibilityLabel }: Props) {
+export function FloatingAddButton({ onPress, accessibilityLabel, bottom = 20 }: Props) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [styles.fab, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.fab, { bottom }, pressed && styles.pressed]}>
       <AppIcon name="plus" color="#FFFFFF" size={24} />
     </Pressable>
   );
@@ -26,7 +27,6 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: spacing.screen,
-    bottom: 20,
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: radius.pill,

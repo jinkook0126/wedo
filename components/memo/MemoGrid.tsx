@@ -1,78 +1,227 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
-import { TabIntro } from '@/components/memo/TabIntro';
+import { EmptyList } from '@/components/memo/EmptyList';
 import { AppIcon } from '@/components/ui/AppIcon';
 import type { Memo } from '@/constants/memo-data';
-import { palette, radius, shadow, typography } from '@/constants/theme';
+import { palette, radius, shadow } from '@/constants/theme';
+
+export type CardAnchor = { x: number; y: number; width: number; height: number };
 
 type Props = {
   memos: Memo[];
+  onPress: (id: string) => void;
+  onLongPress?: (memo: Memo, anchor: CardAnchor) => void;
+  selecting?: boolean;
+  selectedIds?: ReadonlySet<string>;
 };
 
-export function MemoGrid({ memos }: Props) {
-  const columns = [memos.filter((_, i) => i % 2 === 0), memos.filter((_, i) => i % 2 === 1)];
+export function MemoGrid({ memos, onPress, onLongPress, selecting = false, selectedIds }: Props) {
+  if (memos.length === 0) {
+    return (
+      <EmptyList
+        title="잊고 싶지 않은 이야기를 남겨요"
+        subtitle="사소한 생각도, 둘만의 약속도 괜찮아요"
+      />
+    );
+  }
+
+  const rows: Memo[][] = [];
+  for (let index = 0; index < memos.length; index += 2) {
+    rows.push(memos.slice(index, index + 2));
+  }
 
   return (
-    <View style={styles.container}>
-      <TabIntro title="잊고 싶지 않은 이야기" subtitle="사소한 생각도, 소중한 약속도 함께." />
+    <View style={styles.grid}>
+      {rows.map((row) => (
+        <View key={row[0].id} style={styles.row}>
+          {row.map((memo) => (
+            <MemoCard
+              key={memo.id}
+              memo={memo}
+              selecting={selecting}
+              selected={selectedIds?.has(memo.id) ?? false}
+              onPress={() => onPress(memo.id)}
+              onLongPress={onLongPress}
+            />
+          ))}
+          {row.length === 1 && <View style={styles.spacer} />}
+        </View>
+      ))}
+    </View>
+  );
+}
 
-      <View style={styles.grid}>
-        {columns.map((column, c) => (
-          <View key={c} style={styles.column}>
-            {column.map((memo) => (
-              <MemoCard key={memo.id} memo={memo} />
-            ))}
+function MemoCard({
+  memo,
+  selecting,
+  selected,
+  onPress,
+  onLongPress,
+}: {
+  memo: Memo;
+  selecting: boolean;
+  selected: boolean;
+  onPress: () => void;
+  onLongPress?: (memo: Memo, anchor: CardAnchor) => void;
+}) {
+  const slotRef = useRef<ViewInstance>(null);
+  const meta = memo.author ? `${memo.author} · ${memo.date}` : memo.date;
+
+  const handleLongPress = () => {
+    const node = slotRef.current as
+      | (ViewInstance & {
+          measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+        })
+      | null;
+    node?.measureInWindow((x, y, width, height) => {
+      if (width === 0 || height === 0) return;
+      onLongPress?.(memo, { x, y, width, height });
+    });
+  };
+
+  return (
+    <View ref={slotRef} style={styles.slot} collapsable={false}>
+      <Pressable
+        onPress={onPress}
+        onLongPress={onLongPress ? handleLongPress : undefined}
+        delayLongPress={400}
+        accessibilityRole="button"
+        accessibilityLabel={`${memo.title}, ${meta}${selected ? ', 선택됨' : ''}`}
+        accessibilityState={{ selected }}
+        accessibilityHint={selecting ? '누르면 선택을 바꿉니다' : '길게 누르면 메뉴가 열립니다'}
+        style={styles.press}>
+        <MemoCardFace memo={memo} selecting={selecting} selected={selected} />
+      </Pressable>
+    </View>
+  );
+}
+
+export function MemoCardFace({
+  memo,
+  selecting = false,
+  selected = false,
+}: {
+  memo: Memo;
+  selecting?: boolean;
+  selected?: boolean;
+}) {
+  const meta = memo.author ? `${memo.author} · ${memo.date}` : memo.date;
+
+  return (
+    <View
+      style={[
+        styles.card,
+        memo.favorite && styles.favorite,
+        selecting && styles.selectionBorder,
+        selected && styles.selected,
+      ]}>
+      <View style={styles.titleRow}>
+        <Text style={styles.title} numberOfLines={2}>
+          {memo.title}
+        </Text>
+        {memo.favorite && <AppIcon name="pin" color={palette.accent} size={14} />}
+      </View>
+      <Text style={styles.body} numberOfLines={4}>
+        {memo.body}
+      </Text>
+      <View style={styles.footer}>
+        <Text style={styles.meta}>{meta}</Text>
+        {selecting && (
+          <View style={[styles.mark, selected && styles.markOn]}>
+            {selected && <AppIcon name="check" color="#FFFFFF" size={12} />}
           </View>
-        ))}
+        )}
       </View>
     </View>
   );
 }
 
-function MemoCard({ memo }: { memo: Memo }) {
-  return (
-    <View style={[styles.card, memo.favorite && styles.favorite]}>
-      {memo.favorite && <AppIcon name="heart" color={palette.accent} size={16} />}
-      <Text style={typography.body}>{memo.title}</Text>
-      <Text style={styles.body}>{memo.body}</Text>
-      <Text style={styles.date}>{memo.date}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: {
-    gap: 16,
-  },
   grid: {
-    flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
-  column: {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+  },
+  spacer: {
     flex: 1,
-    gap: 12,
+  },
+  slot: {
+    flex: 1,
+  },
+  press: {
+    flex: 1,
   },
   card: {
-    minHeight: 180,
+    flex: 1,
     gap: 10,
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 14,
     borderRadius: radius.lg,
     backgroundColor: palette.surface,
     boxShadow: shadow.card,
   },
   favorite: {
-    minHeight: 216,
     backgroundColor: palette.soft,
-    boxShadow: 'none',
+  },
+  selectionBorder: {
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  selected: {
+    borderColor: palette.ink,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  title: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '800',
+    lineHeight: 21,
+    letterSpacing: -0.3,
+    color: palette.ink,
   },
   body: {
-    ...typography.caption,
-    color: palette.muted,
+    fontSize: 13,
+    fontWeight: '500',
     lineHeight: 19,
-  },
-  date: {
-    ...typography.micro,
+    letterSpacing: -0.15,
     color: palette.muted,
-    marginTop: 4,
+  },
+  footer: {
+    marginTop: 'auto',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  meta: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 15,
+    letterSpacing: -0.1,
+    color: palette.muted,
+  },
+  mark: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: '#D0D0CB',
+    backgroundColor: palette.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  markOn: {
+    backgroundColor: palette.ink,
+    borderColor: palette.ink,
   },
 });
