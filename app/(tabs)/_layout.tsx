@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
+import { DaysProvider } from '@/components/home/DaysProvider';
 import { AppIcon, type AppIconName } from '@/components/ui/AppIcon';
 import { palette } from '@/constants/theme';
 
@@ -18,30 +19,32 @@ const TABS: { name: string; label: string; icon: AppIconName }[] = [
 
 export default function TabLayout() {
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarShowLabel: false,
-        tabBarActiveTintColor: palette.accent,
-        tabBarInactiveTintColor: palette.muted,
-        tabBarStyle: {
-          backgroundColor: palette.surface,
-          borderTopColor: palette.line,
-          borderTopWidth: StyleSheet.hairlineWidth,
-        },
-        sceneStyle: { backgroundColor: palette.bg },
-      }}>
-      {TABS.map((tab) => (
-        <Tabs.Screen
-          key={tab.name}
-          name={tab.name}
-          options={{
-            title: tab.label,
-            tabBarAccessibilityLabel: tab.label,
-            tabBarIcon: ({ color }) => <AppIcon name={tab.icon} color={color} size={23} />,
-          }}
-        />
-      ))}
-    </Tabs>
+    <DaysProvider>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarShowLabel: false,
+          tabBarActiveTintColor: palette.accent,
+          tabBarInactiveTintColor: palette.muted,
+          tabBarStyle: {
+            backgroundColor: palette.surface,
+            borderTopColor: palette.line,
+            borderTopWidth: StyleSheet.hairlineWidth,
+          },
+          sceneStyle: { backgroundColor: palette.bg },
+        }}>
+        {TABS.map((tab) => (
+          <Tabs.Screen
+            key={tab.name}
+            name={tab.name}
+            options={{
+              title: tab.label,
+              tabBarAccessibilityLabel: tab.label,
+              tabBarIcon: ({ color }) => <AppIcon name={tab.icon} color={color} size={23} />,
+            }}
+          />
+        ))}
+      </Tabs>
+    </DaysProvider>
   );
 }

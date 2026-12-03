@@ -4,8 +4,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { palette, typography } from '@/constants/theme';
 
 type Props = {
-  eyebrow: string;
-  title: string;
+  eyebrow?: string;
+  title: ReactNode;
   right?: ReactNode;
 };
 
@@ -13,8 +13,8 @@ export function ScreenHeader({ eyebrow, title, right }: Props) {
   return (
     <View style={styles.row}>
       <View style={styles.texts}>
-        <Text style={styles.eyebrow}>{eyebrow}</Text>
-        <Text style={typography.title}>{title}</Text>
+        {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
+        {typeof title === 'string' ? <Text style={typography.title}>{title}</Text> : title}
       </View>
       {right}
     </View>

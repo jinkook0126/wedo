@@ -1,19 +1,37 @@
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Pill } from '@/components/ui/Pill';
-import type { CalendarDay, CalendarEvent } from '@/constants/sample-data';
+import { eventRepeatLabel, type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
+import { findStoryPost, type StoryPost } from '@/constants/story-data';
 import { palette, radius, shadow, toneColors, typography } from '@/constants/theme';
 import { formatKoreanDate, formatKoreanTime, formatMonthDay, fromDateKey } from '@/lib/date';
 
 type Props = {
   date: Date;
   day?: CalendarDay;
+  filtered?: boolean;
+  onPressEvent: (event: CalendarEvent) => void;
 };
 
-export function DaySchedule({ date, day }: Props) {
+function storiesFor(events: CalendarEvent[]) {
+  const posts: StoryPost[] = [];
+  const seen = new Set<string>();
+  for (const event of events) {
+    if (!event.storyId || seen.has(event.storyId)) continue;
+    const post = findStoryPost(event.storyId);
+    if (!post) continue;
+    seen.add(event.storyId);
+    posts.push(post);
+  }
+  return posts;
+}
+
+export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props) {
   const events = day?.events ?? [];
-  const photo = day?.photo;
-  const isEmpty = events.length === 0 && !photo;
+  const story = storiesFor(events)[0];
+  const cover = day?.photo ?? story?.photos[0];
+  const isEmpty = events.length === 0 && !cover;
 
   return (
     <View style={styles.section}>
@@ -25,42 +43,59 @@ export function DaySchedule({ date, day }: Props) {
       <View style={styles.card}>
         {isEmpty && (
           <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>등록된 일정이 없어요</Text>
+            <Text style={styles.emptyTitle}>
+              {filtered ? '이 필터에 해당하는 일정이 없어요' : '등록된 일정이 없어요'}
+            </Text>
             <Text style={styles.emptyHint}>날짜를 한 번 더 누르면 바로 추가할 수 있어요</Text>
           </View>
         )}
 
         {events.map((event, index) => (
-          <View key={event.id} style={[styles.row, index > 0 && styles.divider]}>
+          <Pressable
+            key={event.id}
+            onPress={() => onPressEvent(event)}
+            accessibilityRole="button"
+            accessibilityLabel={`${event.title} 수정`}
+            style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}>
             <View style={[styles.bar, { backgroundColor: toneColors[event.tone].fg }]} />
             <View style={styles.details}>
               <Text style={typography.body}>{event.title}</Text>
-              <Text style={styles.time}>{describeTime(event)}</Text>
+              <Text style={styles.time}>{describeEvent(event)}</Text>
               {event.memo && <Text style={styles.memo}>{event.memo}</Text>}
             </View>
-          </View>
+          </Pressable>
         ))}
 
-        {photo && (
-          <View style={[styles.photoBlock, events.length > 0 && styles.divider]}>
-            <Text style={styles.photoLabel}>그날의 사진</Text>
-            <Image source={{ uri: photo }} style={styles.photo} accessibilityIgnoresInvertColors />
-          </View>
+        {cover && (
+          <Pressable
+            onPress={() => router.navigate('/story')}
+            accessibilityRole="link"
+            accessibilityLabel="이날의 스토리"
+            style={({ pressed }) => [styles.photoBlock, events.length > 0 && styles.divider, pressed && styles.pressed]}>
+            <Text style={styles.photoLabel}>이날의 스토리</Text>
+            <Image source={{ uri: cover }} style={styles.photo} accessibilityIgnoresInvertColors />
+          </Pressable>
         )}
       </View>
     </View>
   );
 }
 
-function describeTime({ time, endTime, span }: CalendarEvent) {
+function describeEvent(event: CalendarEvent) {
+  const { time, endTime, span } = event;
   const at = (t?: string) => (t ? ` ${formatKoreanTime(t)}` : '');
-  if (span) {
-    const from = formatMonthDay(fromDateKey(span.start));
-    const to = formatMonthDay(fromDateKey(span.end));
-    return `${from}${at(time)} ~ ${to}${at(endTime)}`;
-  }
-  if (!time) return '하루 종일';
-  return endTime ? `${formatKoreanTime(time)} ~ ${formatKoreanTime(endTime)}` : formatKoreanTime(time);
+  const when = span
+    ? `${formatMonthDay(fromDateKey(span.start))}${at(time)} ~ ${formatMonthDay(fromDateKey(span.end))}${at(endTime)}`
+    : !time
+      ? '하루 종일'
+      : endTime
+        ? `${formatKoreanTime(time)} ~ ${formatKoreanTime(endTime)}`
+        : formatKoreanTime(time);
+  const extra = [
+    event.assignee,
+    event.repeat && event.repeat !== 'none' ? eventRepeatLabel[event.repeat] : undefined,
+  ].filter(Boolean);
+  return extra.length > 0 ? `${when} · ${extra.join(' · ')}` : when;
 }
 
 const styles = StyleSheet.create({
@@ -122,6 +157,9 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: palette.ink,
     marginTop: 2,
+  },
+  pressed: {
+    opacity: 0.6,
   },
   photoBlock: {
     gap: 8,

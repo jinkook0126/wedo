@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { palette, radius, typography } from '@/constants/theme';
-import { formatKoreanTime, formatShortDate } from '@/lib/date';
+import { formatShortDate, toTimeKey } from '@/lib/date';
 
 type Props = {
   mode: 'date' | 'time';
@@ -32,7 +32,7 @@ export function DateTimeField({ mode, value, onChange, accessibilityLabel, inval
   const label =
     mode === 'date'
       ? formatShortDate(value)
-      : formatKoreanTime(`${value.getHours()}:${value.getMinutes()}`);
+      : toTimeKey(value);
 
   return (
     <View>
@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: radius.sm,
-    backgroundColor: palette.surface,
+    backgroundColor: palette.bg,
   },
   chipLabel: {
     ...typography.body,

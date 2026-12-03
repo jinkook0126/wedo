@@ -4,6 +4,7 @@ import { upcomingDays, type UpcomingDay } from '@/constants/sample-data';
 
 type DaysContextValue = {
   days: UpcomingDay[];
+  addDay: (day: UpcomingDay) => void;
   removeDay: (id: string) => void;
   pinDay: (id: string) => void;
   unpinDay: (id: string) => void;
@@ -14,6 +15,13 @@ const DaysContext = createContext<DaysContextValue | null>(null);
 
 export function DaysProvider({ children }: { children: ReactNode }) {
   const [days, setDays] = useState(upcomingDays);
+
+  const addDay = (day: UpcomingDay) => {
+    setDays((prev) => {
+      const base = day.pinned ? prev.map((item) => ({ ...item, pinned: false })) : prev;
+      return [day, ...base];
+    });
+  };
 
   const removeDay = (id: string) => {
     setDays((prev) => prev.filter((day) => day.id !== id));
@@ -38,7 +46,9 @@ export function DaysProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <DaysContext.Provider value={{ days, removeDay, pinDay, unpinDay, updateDay }}>{children}</DaysContext.Provider>
+    <DaysContext.Provider value={{ days, addDay, removeDay, pinDay, unpinDay, updateDay }}>
+      {children}
+    </DaysContext.Provider>
   );
 }
 

@@ -1,5 +1,6 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { AppIcon } from '@/components/ui/AppIcon';
 import type { CalendarDay } from '@/constants/sample-data';
 import { palette, radius, shadow, toneColors, typography } from '@/constants/theme';
 import { buildMonthWeeks, formatKoreanDate, isSameDay, toDateKey, weekdayLabels } from '@/lib/date';
@@ -67,6 +68,7 @@ type DayCellProps = {
 function DayCell({ date, inMonth, isToday, isSelected, day, onPress }: DayCellProps) {
   const events = inMonth ? (day?.events ?? []) : [];
   const photo = inMonth ? day?.photo : undefined;
+  const showHeart = events.some((event) => event.asDday);
   const hidden = events.length - MAX_LABELS;
   const dateColor = isToday
     ? '#FFFFFF'
@@ -86,8 +88,15 @@ function DayCell({ date, inMonth, isToday, isSelected, day, onPress }: DayCellPr
         isSelected && styles.selected,
         pressed && !isSelected && styles.pressed,
       ]}>
-      <View style={[styles.dateBadge, isToday && styles.todayBadge]}>
-        <Text style={[styles.date, { color: dateColor }]}>{date.getDate()}</Text>
+      <View style={styles.dateSlot}>
+        <View style={[styles.dateBadge, isToday && styles.todayBadge]}>
+          <Text style={[styles.date, { color: dateColor }]}>{date.getDate()}</Text>
+        </View>
+        {showHeart && (
+          <View style={styles.heart} pointerEvents="none">
+            <AppIcon name="heartFill" color={palette.accent} size={11} />
+          </View>
+        )}
       </View>
 
       <View style={styles.labels}>
@@ -161,6 +170,17 @@ const styles = StyleSheet.create({
   pressed: {
     borderRadius: 10,
     backgroundColor: palette.bg,
+  },
+  dateSlot: {
+    width: 36,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heart: {
+    position: 'absolute',
+    right: 0,
+    top: 5,
   },
   dateBadge: {
     width: 22,
