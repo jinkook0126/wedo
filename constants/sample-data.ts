@@ -85,6 +85,39 @@ export const initialTodos: TodoItem[] = [
   { id: "3", title: "우리 집 식물에 물 주기", assignee: "지현", done: true },
 ];
 
+export type EventAlarm =
+  | "none"
+  | "at-time"
+  | "10-min"
+  | "30-min"
+  | "1-hour"
+  | "1-day"
+  | "same-day-9"
+  | "day-before-9"
+  | "week-before-9";
+
+export type EventRepeat = "none" | "daily" | "weekly" | "monthly" | "yearly";
+
+export const eventAlarmLabel: Record<EventAlarm, string> = {
+  none: "알림 없음",
+  "at-time": "정각",
+  "10-min": "10분 전",
+  "30-min": "30분 전",
+  "1-hour": "1시간 전",
+  "1-day": "하루 전",
+  "same-day-9": "당일 오전 9시",
+  "day-before-9": "하루 전 오전 9시",
+  "week-before-9": "일주일 전 오전 9시",
+};
+
+export const eventRepeatLabel: Record<EventRepeat, string> = {
+  none: "반복 안 함",
+  daily: "매일",
+  weekly: "매주",
+  monthly: "매월",
+  yearly: "매년",
+};
+
 export type CalendarEvent = {
   id: string;
   title: string;
@@ -95,6 +128,14 @@ export type CalendarEvent = {
   /** Date keys of the first and last day, only for events spanning several days. */
   span?: { start: string; end: string };
   memo?: string;
+  assignee?: string;
+  alarm?: EventAlarm;
+  repeat?: EventRepeat;
+  asDday?: boolean;
+  /** Linked home countdown, when this event is shown as a D-day. */
+  ddayId?: string;
+  /** Story post recorded on this event. */
+  storyId?: string;
 };
 
 export type CalendarDay = {
@@ -105,7 +146,7 @@ export type CalendarDay = {
 export const calendarDays: Record<string, CalendarDay> = {
   "2026-11-01": { photo: COVER_PHOTO_URI },
   "2026-11-04": {
-    events: [{ id: "e1", title: "장보기", tone: "green", time: "18:30" }],
+    events: [{ id: "e1", title: "장보기", tone: "green", time: "18:30", assignee: "지현" }],
   },
   "2026-11-06": {
     events: [
@@ -116,6 +157,7 @@ export const calendarDays: Record<string, CalendarDay> = {
         time: "12:30",
         endTime: "13:30",
         memo: "회사 앞 파스타집",
+        assignee: "함께",
       },
       {
         id: "e3",
@@ -123,28 +165,33 @@ export const calendarDays: Record<string, CalendarDay> = {
         tone: "blue",
         time: "20:00",
         endTime: "21:00",
+        assignee: "진국",
       },
     ],
   },
   "2026-11-07": {
     events: [
-      { id: "e4", title: "영화 데이트", tone: "accent", time: "15:00" },
-      { id: "e5", title: "빨래", tone: "blue" },
+      { id: "e4", title: "영화 데이트", tone: "accent", time: "15:00", assignee: "함께" },
+      { id: "e5", title: "빨래", tone: "blue", assignee: "지현" },
     ],
     photo: COVER_PHOTO_URI,
   },
   "2026-11-12": {
-    events: [{ id: "e6", title: "진국 회식", tone: "blue", time: "19:00" }],
+    events: [{ id: "e6", title: "진국 회식", tone: "blue", time: "19:00", assignee: "진국" }],
   },
   "2026-11-14": {
     events: [
-      { id: "e7", title: "캠핑", tone: "green", time: "10:00" },
-      { id: "e8", title: "바베큐", tone: "accent", time: "18:00" },
-      { id: "e9", title: "사진 정리", tone: "blue" },
+      { id: "e7", title: "캠핑", tone: "green", time: "10:00", assignee: "함께", storyId: "p3" },
+      { id: "e8", title: "바베큐", tone: "accent", time: "18:00", assignee: "함께" },
+      { id: "e9", title: "사진 정리", tone: "blue", assignee: "지현" },
     ],
     photo: COVER_PHOTO_URI,
   },
-  "2026-11-20": { events: [{ id: "e10", title: "기념일", tone: "accent" }] },
+  "2026-11-20": {
+    events: [{ id: "e10", title: "기념일", tone: "accent", assignee: "함께", asDday: true }],
+  },
   "2026-11-22": { photo: COVER_PHOTO_URI },
-  "2026-11-27": { events: [{ id: "e11", title: "지현 생일", tone: "accent" }] },
+  "2026-11-27": {
+    events: [{ id: "e11", title: "지현 생일", tone: "accent", assignee: "지현", asDday: true }],
+  },
 };

@@ -1,16 +1,29 @@
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AddEventSheet, type NewEvent } from '@/components/calendar/AddEventSheet';
+import { AddEventSheet, type SavedEvent } from '@/components/calendar/AddEventSheet';
 import { CalendarGrid } from '@/components/calendar/CalendarGrid';
 import { DaySchedule } from '@/components/calendar/DaySchedule';
+import { MonthPicker } from '@/components/calendar/MonthPicker';
+import { useDays } from '@/components/home/DaysProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
+import { useOverlayHost } from '@/components/ui/OverlayHost';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { calendarDays, type CalendarEvent } from '@/constants/sample-data';
+import { MEMBERS } from '@/constants/memo-data';
+import {
+  calendarDays,
+  type CalendarDay,
+  type CalendarEvent,
+  type DdayAlarm,
+  type EventAlarm,
+} from '@/constants/sample-data';
 import { palette, radius, shadow, spacing, typography, type Tone } from '@/constants/theme';
 import { eachDay, isSameDay, toDateKey, toTimeKey } from '@/lib/date';
+
+const FILTERS = ['전체', '함께', ...MEMBERS] as const;
+type Filter = (typeof FILTERS)[number];
 
 const EVENT_TONES: Tone[] = ['accent', 'green', 'blue'];
 
@@ -31,13 +44,36 @@ function isSameMonth(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
 }
 
+function applyFilter(days: Record<string, CalendarDay>, filter: Filter) {
+  if (filter === '전체') return days;
+  return Object.fromEntries(
+    Object.entries(days).map(([key, day]) => [
+      key,
+      { ...day, events: (day.events ?? []).filter((event) => event.assignee === filter) },
+    ]),
+  );
+}
+
+function toDdayAlarm(alarm: EventAlarm): DdayAlarm | undefined {
+  if (alarm === 'none' || alarm === 'same-day-9' || alarm === 'day-before-9' || alarm === 'week-before-9') {
+    return alarm;
+  }
+  return undefined;
+}
+
 export default function CalendarScreen() {
   const today = startOfToday();
+  const { days: countdowns, addDay, removeDay, updateDay } = useDays();
+  const { measureHost, setOverlay } = useOverlayHost();
+  const titleRef = useRef<ViewInstance>(null);
   const [cursor, setCursor] = useState(() => startOfMonth(today));
   const [selectedDate, setSelectedDate] = useState(today);
   const [days, setDays] = useState(calendarDays);
+  const [filter, setFilter] = useState<Filter>('전체');
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const isShowingToday = isSameMonth(cursor, today) && isSameDay(selectedDate, today);
+  const visibleDays = applyFilter(days, filter);
 
   const focusDate = (date: Date) => {
     setSelectedDate(date);
@@ -45,32 +81,91 @@ export default function CalendarScreen() {
   };
 
   const selectDate = (date: Date) => {
-    if (isSameDay(date, selectedDate)) setSheetOpen(true);
+    if (isSameDay(date, selectedDate)) openCreate();
     else focusDate(date);
   };
 
-  const addEvent = ({ title, memo, start, end, allDay }: NewEvent) => {
-    const dates = eachDay(start, end);
-    const startKey = toDateKey(start);
+  const closeSheet = () => {
+    setSheetOpen(false);
+    setEditing(null);
+  };
+
+  const openCreate = () => {
+    setOverlay(null);
+    setEditing(null);
+    setSheetOpen(true);
+  };
+
+  const openEdit = (event: CalendarEvent) => {
+    setOverlay(null);
+    setEditing(event);
+    setSheetOpen(true);
+  };
+
+  const saveEvent = (draft: SavedEvent) => {
+    const dates = eachDay(draft.start, draft.end);
+    const startKey = toDateKey(draft.start);
+    const id = draft.id ?? `${Date.now()}`;
+    const ddayId = draft.asDday ? (draft.ddayId ?? `d${id}`) : undefined;
+    const countdown = {
+      id: ddayId ?? '',
+      title: draft.title,
+      date: new Date(draft.start.getFullYear(), draft.start.getMonth(), draft.start.getDate()),
+      tone: draft.tone,
+      pinned: draft.pinned,
+      repeatsYearly: draft.repeat === 'yearly' || undefined,
+      alarm: toDdayAlarm(draft.alarm),
+    };
+    if (draft.asDday && ddayId) {
+      if (draft.ddayId && countdowns.some((day) => day.id === draft.ddayId)) updateDay(ddayId, countdown);
+      else addDay({ ...countdown, id: ddayId });
+    } else if (draft.ddayId) {
+      removeDay(draft.ddayId);
+    }
     setDays((prev) => {
-      const event: CalendarEvent = {
-        id: `${Date.now()}`,
-        title,
-        memo,
-        time: allDay ? undefined : toTimeKey(start),
-        endTime: allDay ? undefined : toTimeKey(end),
-        span: dates.length > 1 ? { start: startKey, end: toDateKey(end) } : undefined,
-        tone: EVENT_TONES[(prev[startKey]?.events?.length ?? 0) % EVENT_TONES.length],
-      };
       const next = { ...prev };
+      if (draft.id) {
+        for (const key of Object.keys(next)) {
+          const events = next[key].events?.filter((event) => event.id !== draft.id);
+          if (events && events.length !== (next[key].events?.length ?? 0)) next[key] = { ...next[key], events };
+        }
+      }
+      const event: CalendarEvent = {
+        id,
+        title: draft.title,
+        memo: draft.memo,
+        assignee: draft.assignee,
+        alarm: draft.alarm,
+        repeat: draft.repeat,
+        asDday: draft.asDday || undefined,
+        ddayId,
+        storyId: draft.storyId,
+        time: draft.allDay ? undefined : toTimeKey(draft.start),
+        endTime: draft.allDay ? undefined : toTimeKey(draft.end),
+        span: dates.length > 1 ? { start: startKey, end: toDateKey(draft.end) } : undefined,
+        tone: draft.asDday ? draft.tone : (draft.id ? draft.tone : EVENT_TONES[(next[startKey]?.events?.length ?? 0) % EVENT_TONES.length]),
+      };
       for (const date of dates) {
         const key = toDateKey(date);
         next[key] = { ...next[key], events: sortByTime([...(next[key]?.events ?? []), event]) };
       }
       return next;
     });
-    setSheetOpen(false);
-    focusDate(start);
+    closeSheet();
+    focusDate(draft.start);
+  };
+
+  const deleteEvent = (event: CalendarEvent) => {
+    if (event.ddayId) removeDay(event.ddayId);
+    setDays((prev) => {
+      const next = { ...prev };
+      for (const key of Object.keys(next)) {
+        const events = next[key].events?.filter((item) => item.id !== event.id);
+        if (events && events.length !== (next[key].events?.length ?? 0)) next[key] = { ...next[key], events };
+      }
+      return next;
+    });
+    closeSheet();
   };
 
   const shiftMonth = (delta: number) => {
@@ -84,12 +179,54 @@ export default function CalendarScreen() {
     setSelectedDate(today);
   };
 
+  const openMonthPicker = () => {
+    const node = titleRef.current as (ViewInstance & {
+      measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+    }) | null;
+    if (!node?.measureInWindow) return;
+    node.measureInWindow((x, y, width, height) => {
+      measureHost((frame) => {
+        if (frame.width === 0) return;
+        setOverlay(
+          <MonthPicker
+            year={cursor.getFullYear()}
+            month={cursor.getMonth()}
+            anchor={{ x: x - frame.x, y: y - frame.y, width, height }}
+            frame={{ width: frame.width, height: frame.height }}
+            onClose={() => setOverlay(null)}
+            onSelect={(year, month) => {
+              const next = new Date(year, month, 1);
+              setCursor(next);
+              setSelectedDate(isSameMonth(next, today) ? today : next);
+              setOverlay(null);
+            }}
+          />,
+        );
+      });
+    });
+  };
+
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        onScrollBeginDrag={() => setOverlay(null)}>
+        <View style={styles.headerBlock}>
         <ScreenHeader
-          eyebrow="함께 채워가는 우리의 날들"
-          title={`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월`}
+          title={
+            <View ref={titleRef} collapsable={false}>
+              <Pressable
+                onPress={openMonthPicker}
+                accessibilityRole="button"
+                accessibilityLabel={`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월, 연월 선택`}
+                hitSlop={6}
+                style={({ pressed }) => [styles.monthButton, pressed && { opacity: 0.6 }]}>
+                <Text style={typography.title}>{`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월`}</Text>
+                <AppIcon name="chevronDown" color={palette.ink} size={14} />
+              </Pressable>
+            </View>
+          }
           right={
             <View style={styles.nav}>
               <Pressable
@@ -113,24 +250,58 @@ export default function CalendarScreen() {
             </View>
           }
         />
+        <View style={styles.filters} accessibilityRole="tablist">
+          {FILTERS.map((option) => {
+            const selected = option === filter;
+            return (
+              <Pressable
+                key={option}
+                onPress={() => setFilter(option)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${option} 일정`}
+                style={[styles.chip, selected && styles.chipSelected]}>
+                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
+              </Pressable>
+            );
+          })}
+          <Pressable
+            onPress={() => setFilter('전체')}
+            disabled={filter === '전체'}
+            accessibilityRole="button"
+            accessibilityLabel="필터 초기화"
+            accessibilityState={{ disabled: filter === '전체' }}
+            style={({ pressed }) => [styles.reset, pressed && filter !== '전체' && { opacity: 0.6 }]}>
+            <Text style={[styles.resetLabel, filter === '전체' && styles.resetIdle]}>초기화</Text>
+          </Pressable>
+        </View>
+        </View>
         <CalendarGrid
           year={cursor.getFullYear()}
           month={cursor.getMonth()}
-          days={days}
+          days={visibleDays}
           selectedDate={selectedDate}
           onSelectDate={selectDate}
           today={today}
         />
-        <DaySchedule date={selectedDate} day={days[toDateKey(selectedDate)]} />
+        <DaySchedule
+          date={selectedDate}
+          day={visibleDays[toDateKey(selectedDate)]}
+          filtered={filter !== '전체'}
+          onPressEvent={openEdit}
+        />
       </ScrollView>
 
-      <FloatingAddButton onPress={() => setSheetOpen(true)} accessibilityLabel="일정 추가" />
+      <FloatingAddButton onPress={openCreate} accessibilityLabel="일정 추가" />
 
       <AddEventSheet
         visible={sheetOpen}
         initialDate={selectedDate}
-        onClose={() => setSheetOpen(false)}
-        onSave={addEvent}
+        editing={editing}
+        pinned={Boolean(editing?.ddayId && countdowns.some((day) => day.id === editing.ddayId && day.pinned))}
+        onClose={closeSheet}
+        onSave={saveEvent}
+        onDelete={editing ? () => deleteEvent(editing) : undefined}
       />
     </SafeAreaView>
   );
@@ -165,6 +336,58 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.screen,
     paddingBottom: FAB_SIZE + spacing.screen * 2,
     gap: spacing.section,
+  },
+  headerBlock: {
+    gap: 14,
+  },
+  monthButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 2,
+  },
+  filters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    backgroundColor: palette.surface,
+  },
+  chipSelected: {
+    borderColor: palette.accent,
+    backgroundColor: palette.soft,
+  },
+  chipLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.ink,
+  },
+  chipLabelSelected: {
+    color: palette.accent,
+  },
+  reset: {
+    marginLeft: 'auto',
+    paddingHorizontal: 4,
+    paddingVertical: 7,
+  },
+  resetLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.ink,
+  },
+  resetIdle: {
+    color: palette.muted,
   },
   nav: {
     flexDirection: 'row',
