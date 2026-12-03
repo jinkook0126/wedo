@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 
+import { useStories } from '@/components/story/StoriesProvider';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
 import { BUCKET_TAGS, type BucketItem } from '@/constants/memo-data';
-import { findStoryPost } from '@/constants/story-data';
+import { storyRelativeDay } from '@/constants/story-data';
 import { palette, radius } from '@/constants/theme';
 import { formatFullDate, fromDateKey, toDateKey } from '@/lib/date';
 
@@ -78,8 +79,9 @@ function BucketForm({
   const [completedAt, setCompletedAt] = useState(initial?.completedAt ?? '');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const { setOverlay } = useOverlayHost();
+  const { posts } = useStories();
   const canSave = title.trim().length > 0;
-  const story = initial?.storyId ? findStoryPost(initial.storyId) : undefined;
+  const story = initial?.storyId ? posts.find((item) => item.id === initial.storyId) : undefined;
   const completedDate = useMemo(
     () => (completedAt ? fromDateKey(completedAt) : new Date()),
     [completedAt],
@@ -199,7 +201,7 @@ function BucketForm({
           <Pressable
             onPress={() => {
               onClose();
-              router.navigate('/story');
+              router.push({ pathname: '/story/[id]', params: { id: story.id } });
             }}
             accessibilityRole="button"
             accessibilityLabel="연결된 스토리 보기"
@@ -208,7 +210,7 @@ function BucketForm({
             <View style={styles.storyText}>
               <Text style={styles.storyTitle}>연결된 스토리</Text>
               <Text style={styles.storyMeta}>
-                {story.when} · 사진 {story.photos.length}장
+                {storyRelativeDay(story.date)} · 사진 {story.photos.length}장
               </Text>
             </View>
             <View style={styles.storyLink}>
@@ -225,7 +227,7 @@ function BucketForm({
           <Pressable
             onPress={() => {
               onClose();
-              router.navigate('/story');
+              router.push('/story/new');
             }}
             accessibilityRole="button"
             accessibilityLabel="스토리에 남기기"

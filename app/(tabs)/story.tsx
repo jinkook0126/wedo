@@ -1,75 +1,59 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AddPostSheet, type NewPost } from '@/components/story/AddPostSheet';
+import { useStories } from '@/components/story/StoriesProvider';
+import { useStoryMenu } from '@/components/story/StoryActionsMenu';
 import { StoryHighlights } from '@/components/story/StoryHighlights';
 import { StoryPostCard } from '@/components/story/StoryPostCard';
-import { AppIcon } from '@/components/ui/AppIcon';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { COVER_PHOTO_URI } from '@/constants/sample-data';
-import { CURRENT_USER, highlights, initialPosts, type StoryPost } from '@/constants/story-data';
-import { palette, radius, shadow, spacing, typography } from '@/constants/theme';
+import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
+import { palette, spacing, typography } from '@/constants/theme';
 
 export default function StoryScreen() {
-  const [posts, setPosts] = useState<StoryPost[]>(initialPosts);
-  const [sheetOpen, setSheetOpen] = useState(false);
-
-  const addPost = ({ photos, place, caption }: NewPost) => {
-    setPosts((prev) => [
-      {
-        id: `p${Date.now()}`,
-        author: CURRENT_USER,
-        avatar: COVER_PHOTO_URI,
-        place,
-        when: '방금 전',
-        photos,
-        caption,
-        comments: [],
-      },
-      ...prev,
-    ]);
-    setSheetOpen(false);
-  };
-
-  const addComment = (postId: string, text: string) =>
-    setPosts((prev) =>
-      prev.map((post) =>
-        post.id === postId
-          ? {
-              ...post,
-              comments: [...post.comments, { id: `c${Date.now()}`, author: CURRENT_USER, text }],
-            }
-          : post,
-      ),
-    );
+  const { posts, tags } = useStories();
+  const { openMenu, closeMenu } = useStoryMenu();
+  const [tagId, setTagId] = useState<string | null>(null);
+  const visible = tagId ? posts.filter((post) => post.tagId === tagId) : posts;
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView
+        onScrollBeginDrag={closeMenu}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
-        <ScreenHeader
-          eyebrow="우리의 순간을 차곡차곡"
-          title="스토리"
-          right={
-            <Pressable
-              onPress={() => setSheetOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="새 글 작성"
-              style={({ pressed }) => [styles.cameraButton, pressed && { opacity: 0.6 }]}>
-              <AppIcon name="camera" color={palette.accent} size={20} />
-            </Pressable>
-          }
+        <StoryHighlights
+          tags={tags}
+          selectedId={tagId}
+          onSelect={(id) => setTagId((current) => (current === id ? null : id))}
         />
-        <StoryHighlights highlights={highlights} />
-        {posts.map((post) => (
-          <StoryPostCard key={post.id} post={post} onComment={addComment} />
-        ))}
-        <Text style={styles.footer}>오늘도 우리의 이야기는 계속돼요.</Text>
+        {visible.length === 0 ? (
+          <Text style={styles.empty}>
+            {tagId ? '이 태그의 스토리가 아직 없어요' : '아직 기록된 스토리가 없어요'}
+          </Text>
+        ) : (
+          visible.map((post) => (
+            <StoryPostCard
+              key={post.id}
+              post={post}
+              tagLabel={tags.find((tag) => tag.id === post.tagId)?.label}
+              onOpen={() => {
+                closeMenu();
+                router.push({ pathname: '/story/[id]', params: { id: post.id } });
+              }}
+              onOpenMenu={(anchor) => openMenu(post.id, anchor)}
+            />
+          ))
+        )}
       </ScrollView>
-      <AddPostSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} onSave={addPost} />
+      <FloatingAddButton
+        accessibilityLabel="새 스토리"
+        onPress={() => {
+          closeMenu();
+          router.push('/story/new');
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -82,23 +66,14 @@ const styles = StyleSheet.create({
   content: {
     paddingTop: 12,
     paddingHorizontal: spacing.screen,
-    paddingBottom: spacing.screen,
+    paddingBottom: FAB_SIZE + spacing.screen * 2,
     gap: spacing.section,
   },
-  cameraButton: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    backgroundColor: palette.surface,
-    boxShadow: shadow.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  footer: {
-    ...typography.micro,
+  empty: {
+    ...typography.body,
     fontWeight: '600',
     color: palette.muted,
     textAlign: 'center',
-    paddingVertical: 8,
+    paddingVertical: 32,
   },
 });

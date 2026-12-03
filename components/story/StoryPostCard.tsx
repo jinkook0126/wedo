@@ -1,169 +1,93 @@
-import { useState } from 'react';
-import {
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from 'react-native';
+import { useRef } from 'react';
+import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
-import { AppIcon, type AppIconName } from '@/components/ui/AppIcon';
+import { AppIcon } from '@/components/ui/AppIcon';
 import type { StoryPost } from '@/constants/story-data';
+import { storyRelativeDay } from '@/constants/story-data';
 import { palette, radius, shadow, typography } from '@/constants/theme';
+
+import type { MenuAnchor } from './StoryActionsMenu';
+import { PersonAvatar } from './PersonAvatar';
+import { PhotoCarousel } from './PhotoCarousel';
 
 type Props = {
   post: StoryPost;
-  onComment: (postId: string, text: string) => void;
+  tagLabel?: string;
+  onOpen: () => void;
+  onOpenMenu: (anchor: MenuAnchor) => void;
 };
 
-export function StoryPostCard({ post, onComment }: Props) {
-  const [liked, setLiked] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState('');
+export function StoryPostCard({ post, tagLabel, onOpen, onOpenMenu }: Props) {
+  const moreRef = useRef<ViewInstance>(null);
+  const meta = [post.place, storyRelativeDay(post.date)].filter(Boolean).join(' · ');
+  const showMore = post.caption.length > 36;
 
-  const submitComment = () => {
-    const text = draft.trim();
-    if (!text) return;
-    onComment(post.id, text);
-    setDraft('');
+  const openMenu = () => {
+    const node = moreRef.current as (ViewInstance & {
+      measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
+    }) | null;
+    node?.measureInWindow?.((x, y, width, height) => onOpenMenu({ x, y, width, height }));
   };
 
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Image source={{ uri: post.avatar }} style={styles.avatar} />
+        <PersonAvatar name={post.author} uri={post.avatar} size={36} />
         <View style={styles.headerText}>
           <Text style={typography.body}>{post.author}</Text>
-          <Text style={styles.meta}>{[post.place, post.when].filter(Boolean).join(' · ')}</Text>
+          <Text style={styles.meta}>{meta}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="게시물 옵션" hitSlop={8}>
-          <AppIcon name="more" color={palette.muted} size={18} />
-        </Pressable>
+        <View ref={moreRef} collapsable={false}>
+          <Pressable
+            onPress={openMenu}
+            accessibilityRole="button"
+            accessibilityLabel="게시물 옵션"
+            hitSlop={8}
+            style={({ pressed }) => pressed && { opacity: 0.5 }}>
+            <AppIcon name="more" color={palette.muted} size={18} />
+          </Pressable>
+        </View>
       </View>
 
-      <PhotoCarousel photos={post.photos} />
+      <PhotoCarousel photos={post.photos} onPressPhoto={onOpen} />
 
       <View style={styles.actions}>
-        <ActionButton
-          icon={liked ? 'heartFill' : 'heart'}
-          color={liked ? palette.accent : palette.ink}
-          label={liked ? '공감 취소' : '공감'}
-          onPress={() => setLiked((v) => !v)}
-        />
-        <ActionButton icon="comment" color={palette.ink} label="댓글" />
-        <ActionButton icon="send" color={palette.ink} label="공유" />
+        <Pressable
+          onPress={onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={`댓글 ${post.comments.length}개`}
+          hitSlop={6}
+          style={({ pressed }) => [styles.commentButton, pressed && { opacity: 0.5 }]}>
+          <AppIcon name="comment" color={palette.ink} size={22} />
+          <Text style={styles.count}>{post.comments.length}</Text>
+        </Pressable>
         <View style={styles.spacer} />
-        <ActionButton
-          icon={saved ? 'bookmarkFill' : 'bookmark'}
-          color={saved ? palette.accent : palette.ink}
-          label={saved ? '저장 취소' : '저장'}
-          onPress={() => setSaved((v) => !v)}
-        />
+        {tagLabel ? <Text style={styles.tag}>#{tagLabel}</Text> : null}
       </View>
 
-      <Text style={styles.moment}>서로의 마음이 닿은 순간</Text>
-
-      {post.caption.length > 0 && (
-        <View style={styles.captionBlock}>
-          <Text style={styles.caption} numberOfLines={expanded ? undefined : 2}>
-            <Text style={styles.author}>{post.author} </Text>
-            {post.caption}
-          </Text>
-          {!expanded && (
-            <Pressable onPress={() => setExpanded(true)} accessibilityRole="button" hitSlop={6}>
-              <Text style={styles.more}>더보기</Text>
+      {(post.caption.length > 0 || post.comments.length > 0) && (
+        <View style={styles.copy}>
+          {post.caption.length > 0 && (
+            <Pressable
+              onPress={onOpen}
+              accessibilityRole="button"
+              accessibilityLabel="스토리 내용 보기"
+              style={styles.captionWrap}>
+              <Text style={styles.caption} numberOfLines={2}>
+                <Text style={styles.author}>{post.author} </Text>
+                {post.caption}
+              </Text>
+              {showMore && <Text style={styles.more}>더보기</Text>}
+            </Pressable>
+          )}
+          {post.comments.length > 0 && (
+            <Pressable onPress={onOpen} accessibilityRole="button" hitSlop={4}>
+              <Text style={styles.commentLink}>댓글 {post.comments.length}개 모두 보기</Text>
             </Pressable>
           )}
         </View>
       )}
-
-      {post.comments.map((comment) => (
-        <Text key={comment.id} style={styles.comment}>
-          <Text style={styles.commentAuthor}>{comment.author} </Text> {comment.text}
-        </Text>
-      ))}
-
-      <TextInput
-        value={draft}
-        onChangeText={setDraft}
-        onSubmitEditing={submitComment}
-        placeholder="따뜻한 한마디 남기기"
-        placeholderTextColor={palette.muted}
-        returnKeyType="send"
-        maxLength={100}
-        style={styles.input}
-      />
     </View>
-  );
-}
-
-function PhotoCarousel({ photos }: { photos: string[] }) {
-  const [width, setWidth] = useState(0);
-  const [index, setIndex] = useState(0);
-
-  const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (width > 0) setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
-  };
-
-  return (
-    <View style={styles.carouselBlock}>
-      <View style={styles.carousel} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-        <ScrollView
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={onScrollEnd}>
-          {photos.map((uri, i) => (
-            <Image
-              key={`${uri}-${i}`}
-              source={{ uri }}
-              style={[styles.photo, { width }]}
-              accessibilityLabel={`사진 ${i + 1}`}
-            />
-          ))}
-        </ScrollView>
-        {photos.length > 1 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeLabel}>
-              {index + 1} / {photos.length}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      {photos.length > 1 && (
-        <View style={styles.dots}>
-          {photos.map((uri, i) => (
-            <View key={`${uri}-${i}`} style={[styles.dot, i === index && styles.dotActive]} />
-          ))}
-        </View>
-      )}
-    </View>
-  );
-}
-
-type ActionButtonProps = {
-  icon: AppIconName;
-  color: string;
-  label: string;
-  onPress?: () => void;
-};
-
-function ActionButton({ icon, color, label, onPress }: ActionButtonProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={6}
-      style={({ pressed }) => pressed && { opacity: 0.5 }}>
-      <AppIcon name={icon} color={color} size={22} />
-    </Pressable>
   );
 }
 
@@ -180,12 +104,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.pill,
-    backgroundColor: palette.line,
-  },
   headerText: {
     flex: 1,
     gap: 1,
@@ -195,59 +113,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.muted,
   },
-  carouselBlock: {
-    gap: 10,
-  },
-  carousel: {
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    backgroundColor: palette.line,
-  },
-  photo: {
-    aspectRatio: 1,
-  },
-  badge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-  },
-  badgeLabel: {
-    ...typography.micro,
-    color: palette.ink,
-  },
-  dots: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  dot: {
-    width: 5,
-    height: 5,
-    borderRadius: radius.pill,
-    backgroundColor: palette.line,
-  },
-  dotActive: {
-    width: 12,
-    backgroundColor: palette.accent,
-  },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 6,
+  },
+  commentButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  count: {
+    fontSize: 14,
+    fontWeight: '600',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.ink,
   },
   spacer: {
     flex: 1,
   },
-  moment: {
-    ...typography.micro,
+  tag: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    letterSpacing: -0.2,
     color: palette.accent,
   },
-  captionBlock: {
-    gap: 4,
+  copy: {
+    gap: 6,
+  },
+  captionWrap: {
+    position: 'relative',
   },
   caption: {
     ...typography.body,
@@ -258,26 +155,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   more: {
-    ...typography.micro,
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    paddingLeft: 6,
+    backgroundColor: palette.surface,
+    fontSize: 14,
+    fontWeight: '600',
+    lineHeight: 21,
+    letterSpacing: -0.2,
+    color: palette.muted,
+  },
+  commentLink: {
+    ...typography.caption,
     fontWeight: '600',
     color: palette.muted,
-  },
-  comment: {
-    ...typography.caption,
-    color: palette.muted,
-  },
-  commentAuthor: {
-    fontWeight: '800',
-    color: palette.ink,
-  },
-  input: {
-    height: 44,
-    paddingHorizontal: 14,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: palette.line,
-    backgroundColor: palette.bg,
-    fontSize: typography.caption.fontSize,
-    color: palette.ink,
   },
 });

@@ -1,31 +1,62 @@
+import { daysBetween, formatKoreanTime, formatMonthDay, formatShortDate, fromDateKey, toDateKey, toTimeKey } from '@/lib/date';
+
 import { COVER_PHOTO_URI } from './sample-data';
 
 export const BAKERY_PHOTO_URI = 'https://framerusercontent.com/images/XzGKQtwVsJlNQRjFQqslUxSOd64.jpg';
 
 export const CURRENT_USER = '지현';
 
-export type StoryHighlight = { id: string; label: string; photo: string };
+export const TAG_COLORS = ['#C4894A', '#7A9AA8', '#A89888', '#8AA8B0', '#B5A294', '#C47B45', '#618B79', '#779BAE'];
 
-export const highlights: StoryHighlight[] = [
-  { id: 'h1', label: '이번 달', photo: BAKERY_PHOTO_URI },
-  { id: 'h2', label: '제주도 여행', photo: COVER_PHOTO_URI },
-  { id: 'h3', label: '백일 기념', photo: COVER_PHOTO_URI },
-  { id: 'h4', label: '우리의 주말', photo: BAKERY_PHOTO_URI },
-  { id: 'h5', label: '작은 행복', photo: COVER_PHOTO_URI },
+export type StoryTag = {
+  id: string;
+  label: string;
+  color: string;
+  recent: boolean;
+  usedAt: number;
+};
+
+export const initialTags: StoryTag[] = [
+  { id: 'tag-month', label: '이번 달', color: '#C4844E', recent: true, usedAt: 2 },
+  { id: 'tag-jeju', label: '제주도 여행', color: '#7E9AA6', recent: true, usedAt: 1 },
+  { id: 'tag-100', label: '백일 기념', color: '#A89890', recent: false, usedAt: 0 },
+  { id: 'tag-weekend', label: '우리의 주말', color: '#C4A06A', recent: true, usedAt: 3 },
+  { id: 'tag-small', label: '작은 순간', color: '#8AA4AE', recent: false, usedAt: 0 },
+  { id: 'tag-first', label: '첫 여행', color: '#B5A294', recent: false, usedAt: 0 },
+  { id: 'tag-anni', label: '기념일', color: '#C47B45', recent: false, usedAt: 0 },
 ];
 
-export type StoryComment = { id: string; author: string; text: string };
+export type StoryComment = {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+};
 
 export type StoryPost = {
   id: string;
   author: string;
   avatar: string;
   place: string;
-  when: string;
+  date: string;
   photos: string[];
   caption: string;
+  tagId: string | null;
+  bucketId: string | null;
+  liked: boolean;
+  likeCount: number;
   comments: StoryComment[];
 };
+
+function dayKey(offset: number) {
+  const today = new Date();
+  return toDateKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset));
+}
+
+function at(offset: number, hours: number, minutes: number) {
+  const today = new Date();
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset, hours, minutes).toISOString();
+}
 
 export const initialPosts: StoryPost[] = [
   {
@@ -33,33 +64,79 @@ export const initialPosts: StoryPost[] = [
     author: '지현',
     avatar: COVER_PHOTO_URI,
     place: '성수동 카페',
-    when: '어제',
+    date: dayKey(-1),
     photos: [BAKERY_PHOTO_URI, COVER_PHOTO_URI],
     caption: '갓 구운 빵 냄새에 이끌려 들어간 곳. 특별한 계획 없이 걸어도 너와 함께라면 언제나 좋은 하루.',
-    comments: [{ id: 'c1', author: '진국', text: '다음엔 꼭 또 가자!' }],
+    tagId: 'tag-weekend',
+    bucketId: null,
+    liked: false,
+    likeCount: 1,
+    comments: [
+      { id: 'c1', author: '진국', text: '여기 또 가자! 빵 냄새 진짜 좋았어', createdAt: at(-1, 15, 20) },
+      { id: 'c2', author: '지현', text: '다음엔 아침 일찍 와서 먹자', createdAt: at(-1, 15, 42) },
+    ],
   },
   {
     id: 'p2',
     author: '진국',
     avatar: COVER_PHOTO_URI,
     place: '제주 바닷가',
-    when: '11월 2일',
+    date: '2026-11-02',
     photos: [COVER_PHOTO_URI, BAKERY_PHOTO_URI],
     caption: '바다를 보며 나란히 앉아 있던 오후. 아무 말 없이도 충분했던 우리만의 시간.',
-    comments: [{ id: 'c2', author: '지현', text: '이 순간이 제일 좋았어.' }],
+    tagId: 'tag-jeju',
+    bucketId: null,
+    liked: false,
+    likeCount: 0,
+    comments: [
+      {
+        id: 'c3',
+        author: '지현',
+        text: '이 순간이 제일 좋았어.',
+        createdAt: new Date(2026, 10, 2, 18, 5).toISOString(),
+      },
+    ],
   },
   {
     id: 'p3',
     author: '지현',
     avatar: COVER_PHOTO_URI,
     place: '첫 캠핑',
-    when: '10월 18일',
+    date: '2025-10-18',
     photos: [COVER_PHOTO_URI, BAKERY_PHOTO_URI, COVER_PHOTO_URI],
     caption: '텐트를 처음으로 둘이서 쳤어요.',
-    comments: [{ id: 'c3', author: '진국', text: '다음 캠핑도 우리 둘이 가자.' }],
+    tagId: 'tag-first',
+    bucketId: 'b4',
+    liked: false,
+    likeCount: 0,
+    comments: [
+      {
+        id: 'c4',
+        author: '진국',
+        text: '다음 캠핑도 우리 둘이 가자.',
+        createdAt: new Date(2025, 9, 18, 21, 10).toISOString(),
+      },
+    ],
   },
 ];
 
-export function findStoryPost(id: string) {
-  return initialPosts.find((post) => post.id === id);
+/** "오늘" / "어제" / "11월 2일" */
+export function storyRelativeDay(dateKey: string, today = new Date()) {
+  const diff = daysBetween(fromDateKey(dateKey), today);
+  if (diff === 0) return '오늘';
+  if (diff === 1) return '어제';
+  return formatMonthDay(fromDateKey(dateKey));
+}
+
+/** "11월 3일 (화)" */
+export function storyDetailDate(dateKey: string) {
+  return formatShortDate(fromDateKey(dateKey));
+}
+
+/** "어제 오후 3:20" */
+export function commentStamp(iso: string, today = new Date()) {
+  const date = new Date(iso);
+  const diff = daysBetween(date, today);
+  const day = diff === 0 ? '오늘' : diff === 1 ? '어제' : formatMonthDay(date);
+  return `${day} ${formatKoreanTime(toTimeKey(date))}`;
 }

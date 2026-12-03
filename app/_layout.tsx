@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import { MemosProvider } from '@/components/memo/MemosProvider';
+import { StoriesProvider } from '@/components/story/StoriesProvider';
 import { useColorScheme } from '@/components/useColorScheme';
 import { OverlayHost } from '@/components/ui/OverlayHost';
 import { palette } from '@/constants/theme';
@@ -53,16 +54,30 @@ function RootLayoutNav() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <OverlayHost>
         <MemosProvider>
-          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-            <Stack>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen
-                name="memo/[id]"
-                options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
-              />
-              <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-            </Stack>
-          </ThemeProvider>
+          <StoriesProvider>
+            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+              <Stack>
+                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                <Stack.Screen
+                  name="memo/[id]"
+                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+                />
+                <Stack.Screen
+                  name="story/new"
+                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+                />
+                <Stack.Screen
+                  name="story/[id]"
+                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+                />
+                <Stack.Screen
+                  name="story/edit"
+                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+                />
+                <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+              </Stack>
+            </ThemeProvider>
+          </StoriesProvider>
         </MemosProvider>
       </OverlayHost>
     </GestureHandlerRootView>
