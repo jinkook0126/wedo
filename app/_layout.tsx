@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
+import { AuthProvider, useAuth, useAuthGate } from '@/components/auth/AuthProvider';
 import { MemosProvider } from '@/components/memo/MemosProvider';
 import { StoriesProvider } from '@/components/story/StoriesProvider';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -34,12 +35,6 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
   if (!loaded) {
     return null;
   }
@@ -52,34 +47,55 @@ function RootLayoutNav() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <OverlayHost>
-        <MemosProvider>
-          <StoriesProvider>
-            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-              <Stack>
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen
-                  name="memo/[id]"
-                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
-                />
-                <Stack.Screen
-                  name="story/new"
-                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
-                />
-                <Stack.Screen
-                  name="story/[id]"
-                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
-                />
-                <Stack.Screen
-                  name="story/edit"
-                  options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
-                />
-                <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-              </Stack>
-            </ThemeProvider>
-          </StoriesProvider>
-        </MemosProvider>
-      </OverlayHost>
+      <AuthProvider>
+        <OverlayHost>
+          <MemosProvider>
+            <StoriesProvider>
+              <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+                <RootNavigator />
+              </ThemeProvider>
+            </StoriesProvider>
+          </MemosProvider>
+        </OverlayHost>
+      </AuthProvider>
     </GestureHandlerRootView>
+  );
+}
+
+function RootNavigator() {
+  const { ready, session } = useAuth();
+  const root = useAuthGate();
+  const settled =
+    ready && (session ? root !== 'login' && root !== 'auth' && root !== undefined : root === 'login');
+
+  useEffect(() => {
+    if (settled) SplashScreen.hideAsync();
+  }, [settled]);
+
+  if (!ready) return null;
+
+  return (
+    <Stack>
+      <Stack.Screen name="login" options={{ headerShown: false, gestureEnabled: false }} />
+      <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="memo/[id]"
+        options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+      />
+      <Stack.Screen
+        name="story/new"
+        options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+      />
+      <Stack.Screen
+        name="story/[id]"
+        options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+      />
+      <Stack.Screen
+        name="story/edit"
+        options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
+      />
+      <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+    </Stack>
   );
 }
