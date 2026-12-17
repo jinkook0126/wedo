@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import { CalendarGrid } from '@/components/calendar/CalendarGrid';
 import { DaySchedule } from '@/components/calendar/DaySchedule';
 import { MonthPicker } from '@/components/calendar/MonthPicker';
 import { useDays } from '@/components/home/DaysProvider';
+import { useStories } from '@/components/story/StoriesProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
@@ -64,6 +65,7 @@ function toDdayAlarm(alarm: EventAlarm): DdayAlarm | undefined {
 export default function CalendarScreen() {
   const today = startOfToday();
   const { days: countdowns, addDay, removeDay, updateDay } = useDays();
+  const { posts } = useStories();
   const { measureHost, setOverlay } = useOverlayHost();
   const titleRef = useRef<ViewInstance>(null);
   const [cursor, setCursor] = useState(() => startOfMonth(today));
@@ -73,7 +75,16 @@ export default function CalendarScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const isShowingToday = isSameMonth(cursor, today) && isSameDay(selectedDate, today);
-  const visibleDays = applyFilter(days, filter);
+  const daysWithStories = useMemo(() => {
+    const next: Record<string, CalendarDay> = { ...days };
+    for (const post of [...posts].reverse()) {
+      const photo = post.photos[0];
+      if (!photo) continue;
+      next[post.date] = { ...next[post.date], photo };
+    }
+    return next;
+  }, [days, posts]);
+  const visibleDays = applyFilter(daysWithStories, filter);
 
   const focusDate = (date: Date) => {
     setSelectedDate(date);

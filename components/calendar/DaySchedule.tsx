@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useStories } from '@/components/story/StoriesProvider';
 import { Pill } from '@/components/ui/Pill';
 import { eventRepeatLabel, type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
-import { findStoryPost, type StoryPost } from '@/constants/story-data';
+import type { StoryPost } from '@/constants/story-data';
 import { palette, radius, shadow, toneColors, typography } from '@/constants/theme';
-import { formatKoreanDate, formatKoreanTime, formatMonthDay, fromDateKey } from '@/lib/date';
+import { formatKoreanDate, formatKoreanTime, formatMonthDay, fromDateKey, toDateKey } from '@/lib/date';
 
 type Props = {
   date: Date;
@@ -14,23 +15,25 @@ type Props = {
   onPressEvent: (event: CalendarEvent) => void;
 };
 
-function storiesFor(events: CalendarEvent[]) {
-  const posts: StoryPost[] = [];
+function storiesFor(events: CalendarEvent[], posts: StoryPost[]) {
+  const linked: StoryPost[] = [];
   const seen = new Set<string>();
   for (const event of events) {
     if (!event.storyId || seen.has(event.storyId)) continue;
-    const post = findStoryPost(event.storyId);
+    const post = posts.find((item) => item.id === event.storyId);
     if (!post) continue;
     seen.add(event.storyId);
-    posts.push(post);
+    linked.push(post);
   }
-  return posts;
+  return linked;
 }
 
 export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props) {
+  const { posts } = useStories();
   const events = day?.events ?? [];
-  const story = storiesFor(events)[0];
-  const cover = day?.photo ?? story?.photos[0];
+  const dated = posts.find((post) => post.date === toDateKey(date));
+  const story = dated ?? storiesFor(events, posts)[0];
+  const cover = story?.photos[0] ?? day?.photo;
   const isEmpty = events.length === 0 && !cover;
 
   return (
@@ -68,7 +71,11 @@ export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props
 
         {cover && (
           <Pressable
-            onPress={() => router.navigate('/story')}
+            onPress={() =>
+              story
+                ? router.push({ pathname: '/story/[id]', params: { id: story.id } })
+                : router.navigate('/story')
+            }
             accessibilityRole="link"
             accessibilityLabel="이날의 스토리"
             style={({ pressed }) => [styles.photoBlock, events.length > 0 && styles.divider, pressed && styles.pressed]}>

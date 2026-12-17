@@ -113,7 +113,7 @@ export default function MemoScreen() {
   const openStory = () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setAchievedToast(0);
-    router.navigate('/story');
+    router.push('/story/new');
   };
 
   const addBucketItem = (item: NewBucketItem) => {
