@@ -17,12 +17,23 @@ const OAUTH_PROVIDER = {
   naver: 'custom:naver',
 } as const;
 
+export type ProfileDraft = {
+  nickname: string;
+  theme: string;
+  birthday: string | null;
+  avatarPath: string | null;
+};
+
 type AuthContextValue = {
   session: Session | null;
   ready: boolean;
+  /** 로그인 사용자의 회원 행 여부. 세션이 없거나 아직 확인 전이면 null. */
+  member: boolean | null;
+  memberReady: boolean;
   signingIn: LoginProvider | null;
   signIn: (provider: LoginProvider) => Promise<void>;
   signOut: () => Promise<void>;
+  createProfile: (draft: ProfileDraft) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -30,6 +41,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
+  const [member, setMember] = useState<boolean | null>(null);
+  const [memberReady, setMemberReady] = useState(false);
   const [signingIn, setSigningIn] = useState<LoginProvider | null>(null);
 
   useEffect(() => {
@@ -41,6 +54,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!ready) return;
+    if (!userId) {
+      setMember(null);
+      setMemberReady(true);
+      return;
+    }
+
+    let cancelled = false;
+    setMember(null);
+    setMemberReady(false);
+    void supabase
+      .from('profiles')
+      .select('user_id')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setMember(error ? null : Boolean(data));
+        setMemberReady(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, session?.user.id]);
 
   useEffect(() => {
     const accept = (url: string | null) => {
@@ -72,11 +113,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
   }, []);
 
+  const createProfile = useCallback(async (draft: ProfileDraft) => {
+    const userId = session?.user.id;
+    if (!userId) throw new Error('signed out');
+    const { error } = await supabase.from('profiles').insert({
+      user_id: userId,
+      nickname: draft.nickname,
+      theme: draft.theme,
+      birthday: draft.birthday,
+      avatar_path: draft.avatarPath,
+    });
+    if (error && error.code !== '23505') throw error;
+    setMember(true);
+    setMemberReady(true);
+  }, [session?.user.id]);
+
   return (
-    <AuthContext.Provider value={{ session, ready, signingIn, signIn, signOut }}>
+    <AuthContext.Provider
+      value={{ session, ready, member, memberReady, signingIn, signIn, signOut, createProfile }}>
       {children}
     </AuthContext.Provider>
   );
@@ -89,21 +147,29 @@ export function useAuth() {
 }
 
 export function useAuthGate() {
-  const { session, ready } = useAuth();
+  const { session, ready, member, memberReady } = useAuth();
   const root = useSegments()[0];
+  const atHome = root !== 'login' && root !== 'auth' && root !== 'setup' && root !== undefined;
+  const settled =
+    ready &&
+    memberReady &&
+    (!session ? root === 'login' : member === null ? true : member ? atHome : root === 'setup');
 
   useEffect(() => {
-    if (!ready) return;
-    if (!session && root !== 'login') {
-      router.replace('/login');
+    if (!ready || !memberReady) return;
+    if (!session) {
+      if (root !== 'login') router.replace('/login');
       return;
     }
-    if (session && (root === 'login' || root === 'auth')) {
-      router.replace('/');
+    if (member === null) return;
+    if (member) {
+      if (!atHome) router.replace('/');
+      return;
     }
-  }, [ready, session, root]);
+    if (root !== 'setup') router.replace('/setup');
+  }, [ready, memberReady, session, member, root, atHome]);
 
-  return root;
+  return { root, settled };
 }
 
 function isAuthCallback(url: string) {

@@ -63,10 +63,8 @@ function RootLayoutNav() {
 }
 
 function RootNavigator() {
-  const { ready, session } = useAuth();
-  const root = useAuthGate();
-  const settled =
-    ready && (session ? root !== 'login' && root !== 'auth' && root !== undefined : root === 'login');
+  const { ready } = useAuth();
+  const { settled } = useAuthGate();
 
   useEffect(() => {
     if (settled) SplashScreen.hideAsync();
@@ -77,6 +75,7 @@ function RootNavigator() {
   return (
     <Stack>
       <Stack.Screen name="login" options={{ headerShown: false, gestureEnabled: false }} />
+      <Stack.Screen name="setup" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
