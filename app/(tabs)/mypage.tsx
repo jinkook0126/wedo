@@ -22,19 +22,18 @@ import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, radius, shadow, spacing } from '@/constants/theme';
+import { supabase } from '@/lib/supabase';
 
-const EMAIL = 'jaehui@example.com';
 const INVITE_CODE = 'K7P2 · 9XQ4';
 const INVITE_PLAIN = 'K7P29XQ4';
-const ME_COLOR = '#5B8A72';
 const PARTNER_COLOR = '#C4A882';
 
 const THEMES = [
-  { id: 'green', label: '초록', color: '#588870' },
-  { id: 'blue', label: '하늘', color: '#D0D8E8' },
-  { id: 'purple', label: '보라', color: '#8878B8' },
-  { id: 'gold', label: '노랑', color: '#D0A038' },
-  { id: 'teal', label: '청록', color: '#489898' },
+  { id: 'green', label: '초록', color: '#6E917C' },
+  { id: 'blue', label: '하늘', color: '#7B8CC0' },
+  { id: 'purple', label: '보라', color: '#8B78B4' },
+  { id: 'gold', label: '노랑', color: '#C9A04A' },
+  { id: 'teal', label: '청록', color: '#4A9A96' },
 ] as const;
 
 type ThemeId = (typeof THEMES)[number]['id'];
@@ -54,6 +53,45 @@ function formatDotDate(date: Date) {
   return `${date.getFullYear()}.${month}.${day}`;
 }
 
+type ProfileRow = {
+  nickname: string;
+  theme: string;
+  birthday: string | null;
+  avatar_path: string | null;
+};
+
+function textValue(record: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function accountName(metadata: Record<string, unknown>) {
+  return textValue(metadata, ['name', 'full_name', 'preferred_username', 'nickname']);
+}
+
+function accountPhoto(metadata: Record<string, unknown>) {
+  return textValue(metadata, ['avatar_url', 'picture', 'profile_image', 'profile_image_url']);
+}
+
+function isThemeId(value: string): value is ThemeId {
+  return THEMES.some((item) => item.id === value);
+}
+
+function parseDateKey(value: string) {
+  const [year, month, day] = value.split('-').map(Number);
+  if (!year || !month || !day) return null;
+  return new Date(year, month - 1, day);
+}
+
+function dateOnly(date: Date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function checkColor(hex: string) {
   const red = parseInt(hex.slice(1, 3), 16);
   const green = parseInt(hex.slice(3, 5), 16);
@@ -63,14 +101,19 @@ function checkColor(hex: string) {
 }
 
 export default function MyPageScreen() {
-  const { signOut } = useAuth();
-  const [photo, setPhoto] = useState<string | null>(null);
-  const [nickname, setNickname] = useState('재희');
-  const [birthday, setBirthday] = useState(() => new Date(2000, 1, 12));
+  const { session, signOut } = useAuth();
+  const metadata = {
+    ...(session?.user.identities?.[0]?.identity_data ?? {}),
+    ...(session?.user.user_metadata ?? {}),
+  };
+  const email = session?.user.email ?? '';
+  const [photo, setPhoto] = useState<string | null>(() => accountPhoto(metadata) || null);
+  const [nickname, setNickname] = useState(() => accountName(metadata) || '나');
+  const [birthday, setBirthday] = useState<Date | null>(null);
   const [since, setSince] = useState(() => new Date(2023, 7, 22));
   const [alarmOn, setAlarmOn] = useState(true);
   const [theme, setTheme] = useState<ThemeId>('green');
-  const [partnerName, setPartnerName] = useState<string | null>('찬준');
+  const [partnerName, setPartnerName] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -83,6 +126,43 @@ export default function MyPageScreen() {
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    const userId = session?.user.id;
+    if (!userId) return;
+    let cancelled = false;
+    void supabase
+      .from('profiles')
+      .select('nickname, theme, birthday, avatar_path')
+      .eq('user_id', userId)
+      .maybeSingle()
+      .then(async ({ data }) => {
+        if (cancelled || !data) return;
+        const profile = data as ProfileRow;
+        if (profile.nickname) setNickname(profile.nickname);
+        if (isThemeId(profile.theme)) setTheme(profile.theme);
+        const nextBirthday = profile.birthday ? parseDateKey(profile.birthday) : null;
+        if (nextBirthday) setBirthday(nextBirthday);
+        if (!profile.avatar_path) return;
+        const signed = await supabase.storage.from('avatars').createSignedUrl(profile.avatar_path, 60 * 60);
+        if (!cancelled && signed.data?.signedUrl) setPhoto(signed.data.signedUrl);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.user.id]);
+
+  const saveProfile = (patch: Partial<Pick<ProfileRow, 'nickname' | 'theme' | 'birthday'>>) => {
+    const userId = session?.user.id;
+    if (!userId) return;
+    void supabase
+      .from('profiles')
+      .update(patch)
+      .eq('user_id', userId)
+      .then(({ error }) => {
+        if (error) Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+      });
+  };
 
   const markCopied = () => {
     setCopied(true);
@@ -134,9 +214,9 @@ export default function MyPageScreen() {
   const exportData = async () => {
     const lines = [
       `닉네임: ${nickname}`,
-      `이메일: ${EMAIL}`,
+      `이메일: ${email}`,
       ...(partnerName ? [`연결된 상대: ${partnerName}`] : []),
-      `생일: ${formatBirthday(birthday)}`,
+      `생일: ${birthday ? formatBirthday(birthday) : '없음'}`,
       `사귄 날짜: ${formatDotDate(since)}`,
     ];
     const message = lines.join('\n');
@@ -169,7 +249,13 @@ export default function MyPageScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}>
-        <ProfileHeader name={nickname} photo={photo} onPickPhoto={pickPhoto} />
+        <ProfileHeader
+          name={nickname}
+          email={email}
+          color={THEMES.find((item) => item.id === theme)?.color ?? THEMES[0].color}
+          photo={photo}
+          onPickPhoto={pickPhoto}
+        />
         {partnerName ? (
           <PartnerCard name={partnerName} />
         ) : (
@@ -190,13 +276,20 @@ export default function MyPageScreen() {
 
         <Group label="내 정보">
           <Row label="닉네임" value={nickname} onPress={() => setEditor('nickname')} />
-          <Row label="생일" value={formatBirthday(birthday)} onPress={() => setEditor('birthday')} />
-          <ThemeRow value={theme} onChange={setTheme} />
+          <StaticRow label="이메일" value={email || '없음'} />
+          <Row label="생일" value={birthday ? formatBirthday(birthday) : '선택 안 함'} onPress={() => setEditor('birthday')} />
+          <ThemeRow
+            value={theme}
+            onChange={(next) => {
+              setTheme(next);
+              saveProfile({ theme: next });
+            }}
+          />
         </Group>
 
         <Group label="설정">
           <SwitchRow label="알림" value={alarmOn} onValueChange={setAlarmOn} />
-          <SinceRow value={since} onChange={setSince} />
+          {partnerName ? <SinceRow value={since} onChange={setSince} /> : null}
           <Row label="데이터 내보내기" onPress={exportData} last />
         </Group>
 
@@ -212,6 +305,7 @@ export default function MyPageScreen() {
             onClose={() => setEditor(null)}
             onSave={(value) => {
               setNickname(value);
+              saveProfile({ nickname: value });
               setEditor(null);
             }}
           />
@@ -219,10 +313,11 @@ export default function MyPageScreen() {
         {editor === 'birthday' ? (
           <DateEditor
             title="생일"
-            initial={birthday}
+            initial={birthday ?? new Date(2000, 0, 1)}
             onClose={() => setEditor(null)}
             onSave={(value) => {
               setBirthday(value);
+              saveProfile({ birthday: dateOnly(value) });
               setEditor(null);
             }}
           />
@@ -234,10 +329,14 @@ export default function MyPageScreen() {
 
 function ProfileHeader({
   name,
+  email,
+  color,
   photo,
   onPickPhoto,
 }: {
   name: string;
+  email: string;
+  color: string;
   photo: string | null;
   onPickPhoto: () => void;
 }) {
@@ -248,7 +347,7 @@ function ProfileHeader({
         accessibilityRole="button"
         accessibilityLabel="프로필 사진 바꾸기"
         style={styles.avatarButton}>
-        <Avatar size={64} color={ME_COLOR} uri={photo} />
+        <Avatar size={64} color={color} uri={photo} />
         <View style={styles.badge}>
           <AppIcon name="camera" color="#FFFFFF" size={12} />
         </View>
@@ -256,7 +355,7 @@ function ProfileHeader({
       <View style={styles.profileText}>
         <Text style={styles.profileName}>{name}</Text>
         <Text style={styles.profileEmail} numberOfLines={1}>
-          {EMAIL}
+          {email || '이메일 없음'}
         </Text>
       </View>
     </View>
@@ -374,6 +473,17 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function StaticRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={[styles.row, styles.rowLine]} accessibilityLabel={`${label}, ${value}`}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.staticValue} numberOfLines={1}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 function Row({
   label,
   value,
@@ -412,7 +522,7 @@ function SwitchRow({
   onValueChange: (value: boolean) => void;
 }) {
   return (
-    <View style={[styles.row, styles.rowLine]}>
+    <View style={[styles.row, styles.switchRow, styles.rowLine]}>
       <Text style={styles.rowLabel}>{label}</Text>
       <Switch
         value={value}
@@ -421,6 +531,7 @@ function SwitchRow({
         thumbColor="#FFFFFF"
         ios_backgroundColor={palette.line}
         accessibilityLabel={label}
+        style={styles.switch}
       />
     </View>
   );
@@ -802,6 +913,20 @@ const styles = StyleSheet.create({
   rowLine: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: palette.line,
+  },
+  switchRow: {
+    minHeight: 64,
+    paddingVertical: 12,
+  },
+  switch: {
+    alignSelf: 'center',
+  },
+  staticValue: {
+    flexShrink: 1,
+    fontSize: 14,
+    fontWeight: '500',
+    lineHeight: 20,
+    color: palette.muted,
   },
   rowLabel: {
     fontSize: 15,
