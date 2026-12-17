@@ -150,7 +150,15 @@ export default function MyPageScreen() {
   const confirmLogout = () => {
     Alert.alert('로그아웃할까요?', undefined, [
       { text: '취소', style: 'cancel' },
-      { text: '로그아웃', style: 'destructive', onPress: () => void signOut() },
+      {
+        text: '로그아웃',
+        style: 'destructive',
+        onPress: () => {
+          void signOut().catch(() => {
+            Alert.alert('로그아웃하지 못했어요', '잠시 후 다시 시도해 주세요.');
+          });
+        },
+      },
     ]);
   };
 
