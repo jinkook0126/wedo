@@ -1,5 +1,5 @@
 import { SymbolView } from 'expo-symbols';
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth, type LoginProvider } from '@/components/auth/AuthProvider';
@@ -56,7 +56,8 @@ const PROVIDERS: {
 ];
 
 export default function LoginScreen() {
-  const { signIn, signingIn } = useAuth();
+  const { signIn, signingIn, ready, memberReady, session, member } = useAuth();
+  const checking = !ready || !memberReady || (Boolean(session) && member !== null);
 
   const start = async (provider: LoginProvider) => {
     if (signingIn) return;
@@ -66,6 +67,16 @@ export default function LoginScreen() {
       Alert.alert('로그인하지 못했어요', '잠시 후 다시 시도해 주세요.');
     }
   };
+
+  if (checking) {
+    return (
+      <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
+        <View style={styles.checking}>
+          <ActivityIndicator size="large" color={palette.accent} accessibilityLabel="로그인 확인 중" />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
@@ -118,6 +129,11 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+  checking: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   hero: {
     flex: 1,

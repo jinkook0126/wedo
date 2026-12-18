@@ -1,4 +1,5 @@
 import * as Linking from 'expo-linking';
+import * as SplashScreen from 'expo-splash-screen';
 import * as WebBrowser from 'expo-web-browser';
 import { router, useSegments } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
@@ -37,6 +38,9 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/** 이번 실행에서 로그인 버튼이나 콜백으로 만들어진 세션. 저장소에서 복원된 세션은 포함하지 않는다. */
+let signedInThisRun = false;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -86,7 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const accept = (url: string | null) => {
       if (!url || !isAuthCallback(url)) return;
-      void createSessionFromUrl(url).catch(() => undefined);
+      signedInThisRun = true;
+      void createSessionFromUrl(url).catch(() => {
+        signedInThisRun = false;
+      });
     };
     void Linking.getInitialURL().then(accept);
     const subscription = Linking.addEventListener('url', ({ url }) => accept(url));
@@ -106,13 +113,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
       if (result.type !== 'success') return;
-      await createSessionFromUrl(result.url);
+      signedInThisRun = true;
+      try {
+        await createSessionFromUrl(result.url);
+      } catch (error) {
+        signedInThisRun = false;
+        throw error;
+      }
     } finally {
       setSigningIn(null);
     }
   }, []);
 
   const signOut = useCallback(async () => {
+    signedInThisRun = false;
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   }, []);
@@ -147,27 +161,37 @@ export function useAuth() {
 }
 
 export function useAuthGate() {
-  const { session, ready, member, memberReady } = useAuth();
+  const { session, ready, member, memberReady, signOut } = useAuth();
   const root = useSegments()[0];
   const atHome = root !== 'login' && root !== 'auth' && root !== 'setup' && root !== undefined;
   const settled =
     ready &&
     memberReady &&
-    (!session ? root === 'login' : member === null ? true : member ? atHome : root === 'setup');
+    ((!session && root === 'login') ||
+      (session && member === null && root === 'login') ||
+      (session && member === true && atHome) ||
+      (session && member === false && signedInThisRun && root === 'setup'));
 
   useEffect(() => {
     if (!ready || !memberReady) return;
-    if (!session) {
-      if (root !== 'login') router.replace('/login');
+    if (!session || member === null) {
+      if (root !== 'login') router.dismissTo('/login');
       return;
     }
-    if (member === null) return;
     if (member) {
-      if (!atHome) router.replace('/');
+      if (!atHome) router.replace('/home');
       return;
     }
-    if (root !== 'setup') router.replace('/setup');
-  }, [ready, memberReady, session, member, root, atHome]);
+    if (signedInThisRun) {
+      if (root !== 'setup') router.replace('/setup');
+      return;
+    }
+    void signOut().catch(() => undefined);
+  }, [ready, memberReady, session, member, root, atHome, signOut]);
+
+  useEffect(() => {
+    if (settled) SplashScreen.hideAsync();
+  }, [settled]);
 
   return { root, settled };
 }

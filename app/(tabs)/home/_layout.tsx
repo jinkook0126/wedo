@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 import { palette } from '@/constants/theme';
 
 export const unstable_settings = {
-  initialRouteName: 'index',
+  anchor: 'index',
 };
 
 export default function HomeStack() {
