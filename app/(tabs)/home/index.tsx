@@ -5,7 +5,7 @@ import { CoverPhoto } from '@/components/home/CoverPhoto';
 import { TodoChecklist } from '@/components/home/TodoChecklist';
 import { UpcomingDays } from '@/components/home/UpcomingDays';
 import { useDays } from '@/components/home/DaysProvider';
-import { COVER_PHOTO_URI, couple, initialTodos } from '@/constants/sample-data';
+import { couple, initialTodos } from '@/constants/sample-data';
 import { palette, spacing } from '@/constants/theme';
 
 const SHEET_RADIUS = 28;
@@ -19,7 +19,7 @@ export default function HomeScreen() {
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}>
-        <CoverPhoto uri={COVER_PHOTO_URI} />
+        <CoverPhoto />
         <View style={styles.sheet}>
           <CoupleSummary names={couple.names} startDate={couple.startDate} />
           <UpcomingDays days={days} />

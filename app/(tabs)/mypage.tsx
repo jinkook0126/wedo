@@ -24,9 +24,52 @@ import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/
 import { palette, radius, shadow, spacing } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
 
-const INVITE_CODE = 'K7P2 · 9XQ4';
-const INVITE_PLAIN = 'K7P29XQ4';
 const PARTNER_COLOR = '#C4A882';
+
+const AVATAR_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+
+function imageType(value: string | null | undefined) {
+  if (!value) return null;
+  const mime = value.split(';')[0]?.trim().toLowerCase();
+  if (mime === 'image/jpg') return 'image/jpeg';
+  return mime && AVATAR_TYPES[mime] ? mime : null;
+}
+
+function imageTypeFromName(name: string) {
+  const path = name.split('?')[0]?.toLowerCase() ?? '';
+  if (path.endsWith('.png')) return 'image/png';
+  if (path.endsWith('.webp')) return 'image/webp';
+  if (path.endsWith('.heic')) return 'image/heic';
+  if (path.endsWith('.heif')) return 'image/heif';
+  if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+  return null;
+}
+
+async function uploadAvatar(userId: string, uri: string, mimeHint: string | null) {
+  const response = await fetch(uri);
+  if (!response.ok) throw new Error('avatar fetch failed');
+  const mime =
+    imageType(mimeHint) ??
+    imageType(response.headers.get('content-type')) ??
+    imageTypeFromName(uri) ??
+    'image/jpeg';
+  const extension = AVATAR_TYPES[mime];
+  if (!extension) throw new Error('avatar type');
+  const body = await response.arrayBuffer();
+  const path = `${userId}/avatar.${extension}`;
+  const { error } = await supabase.storage.from('avatars').upload(path, body, {
+    contentType: mime,
+    upsert: true,
+  });
+  if (error) throw error;
+  return path;
+}
 
 const THEMES = [
   { id: 'green', label: '초록', color: '#6E917C' },
@@ -58,6 +101,7 @@ type ProfileRow = {
   theme: string;
   birthday: string | null;
   avatar_path: string | null;
+  invite_code: string;
 };
 
 function textValue(record: Record<string, unknown>, keys: string[]) {
@@ -92,6 +136,22 @@ function dateOnly(date: Date) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+const PROVIDER_LABELS: Record<string, string> = {
+  kakao: '카카오',
+  google: '구글',
+  apple: '애플',
+  naver: '네이버',
+};
+
+function providerLabel(session: { app_metadata?: Record<string, unknown>; identities?: { provider?: string }[] } | null | undefined) {
+  const raw =
+    (typeof session?.app_metadata?.provider === 'string' ? session.app_metadata.provider : '') ||
+    session?.identities?.[0]?.provider ||
+    '';
+  const key = raw.replace(/^custom:/, '').toLowerCase();
+  return PROVIDER_LABELS[key] ?? '';
+}
+
 function checkColor(hex: string) {
   const red = parseInt(hex.slice(1, 3), 16);
   const green = parseInt(hex.slice(3, 5), 16);
@@ -107,6 +167,7 @@ export default function MyPageScreen() {
     ...(session?.user.user_metadata ?? {}),
   };
   const email = session?.user.email ?? '';
+  const signedInWith = providerLabel(session?.user);
   const [photo, setPhoto] = useState<string | null>(() => accountPhoto(metadata) || null);
   const [nickname, setNickname] = useState(() => accountName(metadata) || '나');
   const [birthday, setBirthday] = useState<Date | null>(null);
@@ -114,10 +175,12 @@ export default function MyPageScreen() {
   const [alarmOn, setAlarmOn] = useState(true);
   const [theme, setTheme] = useState<ThemeId>('green');
   const [partnerName, setPartnerName] = useState<string | null>(null);
+  const [inviteCode, setInviteCode] = useState('');
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editor, setEditor] = useState<Editor>(null);
+  const [photoMenu, setPhotoMenu] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canConnect = normalizeCode(code).length > 0;
 
@@ -133,12 +196,13 @@ export default function MyPageScreen() {
     let cancelled = false;
     void supabase
       .from('profiles')
-      .select('nickname, theme, birthday, avatar_path')
+      .select('nickname, theme, birthday, avatar_path, invite_code')
       .eq('user_id', userId)
       .maybeSingle()
       .then(async ({ data }) => {
         if (cancelled || !data) return;
         const profile = data as ProfileRow;
+        if (profile.invite_code) setInviteCode(profile.invite_code);
         if (profile.nickname) setNickname(profile.nickname);
         if (isThemeId(profile.theme)) setTheme(profile.theme);
         const nextBirthday = profile.birthday ? parseDateKey(profile.birthday) : null;
@@ -152,7 +216,9 @@ export default function MyPageScreen() {
     };
   }, [session?.user.id]);
 
-  const saveProfile = (patch: Partial<Pick<ProfileRow, 'nickname' | 'theme' | 'birthday'>>) => {
+  const saveProfile = (
+    patch: Partial<Pick<ProfileRow, 'nickname' | 'theme' | 'birthday' | 'avatar_path'>>,
+  ) => {
     const userId = session?.user.id;
     if (!userId) return;
     void supabase
@@ -170,39 +236,71 @@ export default function MyPageScreen() {
     copiedTimer.current = setTimeout(() => setCopied(false), 1600);
   };
 
-  const pickPhoto = async () => {
+  const applyPhoto = async (uri: string | undefined, mimeType?: string | null) => {
+    const userId = session?.user.id;
+    if (!uri || !userId) return;
+    setPhoto(uri);
+    try {
+      const avatarPath = await uploadAvatar(userId, uri, mimeType ?? null);
+      saveProfile({ avatar_path: avatarPath });
+    } catch {
+      Alert.alert('사진을 저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+    }
+  };
+
+  const pickFromLibrary = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         quality: 0.8,
       });
       if (result.canceled) return;
-      const uri = result.assets[0]?.uri;
-      if (uri) setPhoto(uri);
+      await applyPhoto(result.assets[0]?.uri, result.assets[0]?.mimeType);
     } catch {
       return;
     }
   };
 
-  const copyInvite = async () => {
-    await Clipboard.setStringAsync(INVITE_CODE);
-    markCopied();
+  const takePhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('카메라를 사용할 수 없어요', '설정에서 카메라 접근을 허용해 주세요.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+      });
+      if (result.canceled) return;
+      await applyPhoto(result.assets[0]?.uri, result.assets[0]?.mimeType);
+    } catch {
+      return;
+    }
   };
 
-  const shareInvite = async () => {
-    const message = `초대 코드 ${INVITE_CODE}`;
-    try {
-      await Share.share({ message });
-    } catch {
-      await Clipboard.setStringAsync(INVITE_CODE);
-      markCopied();
+  const choosePhoto = (action: 'library' | 'camera' | 'reset') => {
+    setPhotoMenu(false);
+    if (action === 'reset') {
+      setPhoto(null);
+      saveProfile({ avatar_path: null });
+      return;
     }
+    setTimeout(() => {
+      void (action === 'library' ? pickFromLibrary() : takePhoto());
+    }, 280);
+  };
+
+  const copyInvite = async () => {
+    if (!inviteCode) return;
+    await Clipboard.setStringAsync(inviteCode);
+    markCopied();
   };
 
   const connect = () => {
     const next = normalizeCode(code);
     if (!next) return;
-    if (next === INVITE_PLAIN) {
+    if (inviteCode && next === normalizeCode(inviteCode)) {
       setCodeError('내 코드는 입력할 수 없어요');
       return;
     }
@@ -251,10 +349,9 @@ export default function MyPageScreen() {
         showsVerticalScrollIndicator={false}>
         <ProfileHeader
           name={nickname}
-          email={email}
           color={THEMES.find((item) => item.id === theme)?.color ?? THEMES[0].color}
           photo={photo}
-          onPickPhoto={pickPhoto}
+          onPickPhoto={() => setPhotoMenu(true)}
         />
         {partnerName ? (
           <PartnerCard name={partnerName} />
@@ -268,15 +365,14 @@ export default function MyPageScreen() {
               setCode(value);
               if (codeError) setCodeError('');
             }}
+            inviteCode={inviteCode}
             onCopy={copyInvite}
-            onShare={shareInvite}
             onConnect={connect}
           />
         )}
 
         <Group label="내 정보">
           <Row label="닉네임" value={nickname} onPress={() => setEditor('nickname')} />
-          <StaticRow label="이메일" value={email || '없음'} />
           <Row label="생일" value={birthday ? formatBirthday(birthday) : '선택 안 함'} onPress={() => setEditor('birthday')} />
           <ThemeRow
             value={theme}
@@ -294,9 +390,19 @@ export default function MyPageScreen() {
         </Group>
 
         <Group label="계정">
+          <StaticRow label="이메일" value={email || '없음'} note={signedInWith} />
           <Row label="로그아웃" onPress={confirmLogout} chevron={false} last />
         </Group>
       </ScrollView>
+
+      <FormSheet visible={photoMenu} onClose={() => setPhotoMenu(false)}>
+        <View style={styles.menu}>
+          <MenuRow label="앨범에서 선택" onPress={() => choosePhoto('library')} />
+          <MenuRow label="사진촬영" onPress={() => choosePhoto('camera')} />
+          {photo ? <MenuRow label="기본 이미지로 변경" onPress={() => choosePhoto('reset')} /> : null}
+          <MenuRow label="취소" onPress={() => setPhotoMenu(false)} last />
+        </View>
+      </FormSheet>
 
       <FormSheet visible={editor !== null} onClose={() => setEditor(null)}>
         {editor === 'nickname' ? (
@@ -327,15 +433,25 @@ export default function MyPageScreen() {
   );
 }
 
+function MenuRow({ label, onPress, last }: { label: string; onPress: () => void; last?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.menuRow, !last && styles.menuLine, pressed && styles.pressed]}>
+      <Text style={styles.menuLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
 function ProfileHeader({
   name,
-  email,
   color,
   photo,
   onPickPhoto,
 }: {
   name: string;
-  email: string;
   color: string;
   photo: string | null;
   onPickPhoto: () => void;
@@ -354,9 +470,6 @@ function ProfileHeader({
       </Pressable>
       <View style={styles.profileText}>
         <Text style={styles.profileName}>{name}</Text>
-        <Text style={styles.profileEmail} numberOfLines={1}>
-          {email || '이메일 없음'}
-        </Text>
       </View>
     </View>
   );
@@ -381,50 +494,40 @@ function InviteCard({
   canConnect,
   onChangeCode,
   onCopy,
-  onShare,
   onConnect,
+  inviteCode,
 }: {
   code: string;
   error: string;
   copied: boolean;
   canConnect: boolean;
+  inviteCode: string;
   onChangeCode: (value: string) => void;
   onCopy: () => void;
-  onShare: () => void;
   onConnect: () => void;
 }) {
   return (
     <View style={styles.inviteCard}>
       <View style={styles.inviteIntro}>
         <Text style={styles.inviteTitle}>아직 연결된 상대가 없어요</Text>
-        <Text style={styles.inviteSubtitle}>내 코드를 공유하거나, 받은 코드를 입력해 주세요</Text>
+        <Text style={styles.inviteSubtitle}>내 코드를 복사하거나, 받은 코드를 입력해 주세요</Text>
       </View>
 
       <View
         accessible
-        accessibilityLabel={`나의 초대 코드 ${INVITE_CODE}, 24시간 뒤 만료돼요`}
+        accessibilityLabel={`나의 초대 코드 ${inviteCode}`}
         style={styles.codePanel}>
         <Text style={styles.codeKicker}>나의 초대 코드</Text>
-        <Text style={styles.codeValue}>{INVITE_CODE}</Text>
-        <Text style={styles.codeHint}>24시간 뒤 만료돼요</Text>
+        <Text style={styles.codeValue}>{inviteCode}</Text>
       </View>
 
-      <View style={styles.actionRow}>
-        <Pressable
-          onPress={onCopy}
-          accessibilityRole="button"
-          accessibilityLabel={copied ? '초대 코드를 복사했어요' : '초대 코드 복사'}
-          style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}>
-          <Text style={styles.copyLabel}>{copied ? '복사됨' : '복사'}</Text>
-        </Pressable>
-        <Pressable
-          onPress={onShare}
-          accessibilityRole="button"
-          accessibilityLabel="초대 코드 공유하기"
-          style={({ pressed }) => [styles.shareButton, pressed && styles.pressed]}>
-          <Text style={styles.shareLabel}>공유하기</Text>
-        </Pressable>
-      </View>
+      <Pressable
+        onPress={onCopy}
+        accessibilityRole="button"
+        accessibilityLabel={copied ? '초대 코드를 복사했어요' : '초대 코드 복사'}
+        style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}>
+        <Text style={styles.copyLabel}>{copied ? '복사됨' : '복사'}</Text>
+      </Pressable>
 
       <View style={styles.orRow}>
         <View style={styles.orLine} />
@@ -473,13 +576,23 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function StaticRow({ label, value }: { label: string; value: string }) {
+function StaticRow({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <View style={[styles.row, styles.rowLine]} accessibilityLabel={`${label}, ${value}`}>
+    <View
+      style={[styles.row, styles.rowLine]}
+      accessibilityLabel={note ? `${label}, ${value}, ${note}` : `${label}, ${value}`}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.staticValue} numberOfLines={1}>
-        {value}
-      </Text>
+      <View style={styles.accountValue}>
+        <Text style={styles.staticValue} numberOfLines={1}>
+          {value}
+        </Text>
+        {note ? (
+          <>
+            <Text style={[styles.staticValue, styles.accountFixed]}>·</Text>
+            <Text style={[styles.staticValue, styles.accountFixed]}>{note}</Text>
+          </>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -721,12 +834,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     color: palette.ink,
   },
-  profileEmail: {
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 18,
-    color: palette.muted,
-  },
   partnerCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -798,18 +905,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     color: palette.accent,
   },
-  codeHint: {
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 16,
-    color: palette.muted,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
   copyButton: {
-    flex: 1,
     height: 48,
     borderRadius: radius.pill,
     borderWidth: 1,
@@ -822,19 +918,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: palette.ink,
-  },
-  shareButton: {
-    flex: 1,
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: palette.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shareLabel: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
   },
   orRow: {
     flexDirection: 'row',
@@ -921,6 +1004,16 @@ const styles = StyleSheet.create({
   switch: {
     alignSelf: 'center',
   },
+  accountValue: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+  },
+  accountFixed: {
+    flexShrink: 0,
+  },
   staticValue: {
     flexShrink: 1,
     fontSize: 14,
@@ -957,6 +1050,24 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  menu: {
+    paddingTop: 8,
+  },
+  menuRow: {
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuLine: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: palette.line,
+  },
+  menuLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    lineHeight: 22,
+    color: palette.ink,
   },
   pressed: {
     opacity: 0.6,

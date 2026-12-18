@@ -44,15 +44,6 @@ const PROVIDERS: {
     markBackground: '#F2F2F2',
     markColor: '#191919',
   },
-  {
-    id: 'naver',
-    label: '네이버로 계속하기',
-    background: '#03C75A',
-    color: '#FFFFFF',
-    mark: 'N',
-    markBackground: '#FFFFFF',
-    markColor: '#03C75A',
-  },
 ];
 
 export default function LoginScreen() {
