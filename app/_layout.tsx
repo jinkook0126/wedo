@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
-import { AuthProvider, useAuth, useAuthGate } from '@/components/auth/AuthProvider';
+import { AuthProvider, useAuthGate } from '@/components/auth/AuthProvider';
 import { MemosProvider } from '@/components/memo/MemosProvider';
 import { StoriesProvider } from '@/components/story/StoriesProvider';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -18,8 +18,7 @@ export {
 } from 'expo-router';
 
 export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  anchor: '(tabs)',
+  anchor: 'index',
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -63,17 +62,11 @@ function RootLayoutNav() {
 }
 
 function RootNavigator() {
-  const { ready } = useAuth();
-  const { settled } = useAuthGate();
-
-  useEffect(() => {
-    if (settled) SplashScreen.hideAsync();
-  }, [settled]);
-
-  if (!ready) return null;
+  useAuthGate();
 
   return (
     <Stack>
+      <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="login" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="setup" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
