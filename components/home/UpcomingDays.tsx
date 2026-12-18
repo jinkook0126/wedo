@@ -31,7 +31,7 @@ function upcomingFrom(days: UpcomingDay[], today: Date): Day[] {
 }
 
 function openDdays() {
-  router.push('/dday');
+  router.push('/home/dday');
 }
 
 function openCalendar() {
