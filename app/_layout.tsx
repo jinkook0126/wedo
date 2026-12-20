@@ -6,7 +6,9 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import { AuthProvider, useAuthGate } from '@/components/auth/AuthProvider';
+import { BucketsProvider } from '@/components/memo/BucketsProvider';
 import { MemosProvider } from '@/components/memo/MemosProvider';
+import { TodosProvider } from '@/components/memo/TodosProvider';
 import { StoriesProvider } from '@/components/story/StoriesProvider';
 import { useColorScheme } from '@/components/useColorScheme';
 import { OverlayHost } from '@/components/ui/OverlayHost';
@@ -49,11 +51,15 @@ function RootLayoutNav() {
       <AuthProvider>
         <OverlayHost>
           <MemosProvider>
-            <StoriesProvider>
-              <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-                <RootNavigator />
-              </ThemeProvider>
-            </StoriesProvider>
+            <BucketsProvider>
+              <TodosProvider>
+                <StoriesProvider>
+                  <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+                    <RootNavigator />
+                  </ThemeProvider>
+                </StoriesProvider>
+              </TodosProvider>
+            </BucketsProvider>
           </MemosProvider>
         </OverlayHost>
       </AuthProvider>

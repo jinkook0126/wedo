@@ -17,6 +17,8 @@ type Filter = 'open' | 'done';
 
 type Props = {
   items: BucketItem[];
+  loading?: boolean;
+  error?: string | null;
   onToggle: (id: string) => void;
   onPress: (item: BucketItem) => void;
   onDelete: (id: string) => void;
@@ -96,13 +98,30 @@ function groupByYear(items: BucketItem[]) {
   return groups;
 }
 
-export function BucketList({ items, onToggle, onPress, onDelete, onReorder, onDragActive }: Props) {
+export function BucketList({
+  items,
+  loading = false,
+  error = null,
+  onToggle,
+  onPress,
+  onDelete,
+  onReorder,
+  onDragActive,
+}: Props) {
   const [filter, setFilter] = useState<Filter>('open');
   const openItems = items.filter((item) => !item.done);
   const doneItems = items
     .filter((item) => item.done)
     .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
   const progress = items.length === 0 ? 0 : doneItems.length / items.length;
+
+  if (loading && items.length === 0) {
+    return <EmptyList title="버킷리스트를 불러오는 중이에요" subtitle="잠시만 기다려 주세요" />;
+  }
+
+  if (error && items.length === 0) {
+    return <EmptyList title="버킷리스트를 불러오지 못했어요" subtitle="잠시 후 다시 열어 주세요" />;
+  }
 
   if (items.length === 0) {
     return (

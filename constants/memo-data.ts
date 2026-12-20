@@ -28,6 +28,7 @@ export type Memo = {
   date: string;
   author?: string;
   favorite?: boolean;
+  createdAt?: string;
 };
 
 export const memos: Memo[] = [
@@ -67,10 +68,12 @@ export type SharedTodo = {
   id: string;
   title: string;
   assignee: string;
+  assigneeId: string | null;
   shared: boolean;
   done: boolean;
   dueDate?: string;
   completedAt?: string;
+  tone?: { fg: string; bg: string };
 };
 
 function dateFromToday(offset: number) {
@@ -86,27 +89,46 @@ export const initialSharedTodos: SharedTodo[] = [
     id: 't2',
     title: '기념일 저녁 식사 예약하기',
     assignee: '진국',
+    assigneeId: null,
     shared: false,
     done: false,
     dueDate: dateFromToday(-1),
   },
-  { id: 't1', title: '함께 장보기', assignee: '함께', shared: true, done: false, dueDate: dateFromToday(0) },
+  {
+    id: 't1',
+    title: '함께 장보기',
+    assignee: '함께',
+    assigneeId: null,
+    shared: true,
+    done: false,
+    dueDate: dateFromToday(0),
+  },
   {
     id: 't4',
     title: '퇴근길에 우유 사 오기',
     assignee: '지현',
+    assigneeId: null,
     shared: false,
     done: false,
     dueDate: dateFromToday(1),
   },
-  { id: 't5', title: '여행 사진 정리하기', assignee: '지현', shared: false, done: false },
+  { id: 't5', title: '여행 사진 정리하기', assignee: '지현', assigneeId: null, shared: false, done: false },
   {
     id: 't3',
     title: '우리 집 식물에 물 주기',
     assignee: '지현',
+    assigneeId: null,
     shared: false,
     done: true,
     completedAt: dateFromToday(-2),
   },
-  { id: 't6', title: '택배 찾아오기', assignee: '진국', shared: false, done: true, completedAt: dateFromToday(-1) },
+  {
+    id: 't6',
+    title: '택배 찾아오기',
+    assignee: '진국',
+    assigneeId: null,
+    shared: false,
+    done: true,
+    completedAt: dateFromToday(-1),
+  },
 ];

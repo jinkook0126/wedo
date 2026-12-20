@@ -1,7 +1,7 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Image,
@@ -19,9 +19,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/components/auth/AuthProvider';
 import { DateTimeField } from '@/components/calendar/DateTimeField';
+import { CoverCropModal } from '@/components/home/CoverCropModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, radius, shadow, spacing } from '@/constants/theme';
+import { signedCoverUrl, uploadCover } from '@/lib/cover';
 import { supabase } from '@/lib/supabase';
 
 const PARTNER_COLOR = '#C4A882';
@@ -101,6 +103,7 @@ type ProfileRow = {
   theme: string;
   birthday: string | null;
   avatar_path: string | null;
+  cover_path: string | null;
   invite_code: string;
 };
 
@@ -181,6 +184,11 @@ export default function MyPageScreen() {
   const [copied, setCopied] = useState(false);
   const [editor, setEditor] = useState<Editor>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
+  const [coverMenu, setCoverMenu] = useState(false);
+  const [coverPath, setCoverPath] = useState<string | null>(null);
+  const [coverUri, setCoverUri] = useState<string | null>(null);
+  const [cropUri, setCropUri] = useState<string | null>(null);
+  const [coverSaving, setCoverSaving] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canConnect = normalizeCode(code).length > 0;
 
@@ -196,7 +204,7 @@ export default function MyPageScreen() {
     let cancelled = false;
     void supabase
       .from('profiles')
-      .select('nickname, theme, birthday, avatar_path, invite_code')
+      .select('nickname, theme, birthday, avatar_path, cover_path, invite_code')
       .eq('user_id', userId)
       .maybeSingle()
       .then(async ({ data }) => {
@@ -207,6 +215,11 @@ export default function MyPageScreen() {
         if (isThemeId(profile.theme)) setTheme(profile.theme);
         const nextBirthday = profile.birthday ? parseDateKey(profile.birthday) : null;
         if (nextBirthday) setBirthday(nextBirthday);
+        if (profile.cover_path) {
+          setCoverPath(profile.cover_path);
+          const coverUrl = await signedCoverUrl(profile.cover_path);
+          if (!cancelled && coverUrl) setCoverUri(coverUrl);
+        }
         if (!profile.avatar_path) return;
         const signed = await supabase.storage.from('avatars').createSignedUrl(profile.avatar_path, 60 * 60);
         if (!cancelled && signed.data?.signedUrl) setPhoto(signed.data.signedUrl);
@@ -217,7 +230,7 @@ export default function MyPageScreen() {
   }, [session?.user.id]);
 
   const saveProfile = (
-    patch: Partial<Pick<ProfileRow, 'nickname' | 'theme' | 'birthday' | 'avatar_path'>>,
+    patch: Partial<Pick<ProfileRow, 'nickname' | 'theme' | 'birthday' | 'avatar_path' | 'cover_path'>>,
   ) => {
     const userId = session?.user.id;
     if (!userId) return;
@@ -250,14 +263,19 @@ export default function MyPageScreen() {
 
   const pickFromLibrary = async () => {
     try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('사진 보관함을 사용할 수 없어요', '설정에서 사진 접근을 허용해 주세요.');
+        return null;
+      }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.8,
+        quality: 1,
       });
-      if (result.canceled) return;
-      await applyPhoto(result.assets[0]?.uri, result.assets[0]?.mimeType);
+      if (result.canceled) return null;
+      return result.assets[0] ?? null;
     } catch {
-      return;
+      return null;
     }
   };
 
@@ -266,16 +284,16 @@ export default function MyPageScreen() {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
         Alert.alert('카메라를 사용할 수 없어요', '설정에서 카메라 접근을 허용해 주세요.');
-        return;
+        return null;
       }
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
-        quality: 0.8,
+        quality: 1,
       });
-      if (result.canceled) return;
-      await applyPhoto(result.assets[0]?.uri, result.assets[0]?.mimeType);
+      if (result.canceled) return null;
+      return result.assets[0] ?? null;
     } catch {
-      return;
+      return null;
     }
   };
 
@@ -287,9 +305,59 @@ export default function MyPageScreen() {
       return;
     }
     setTimeout(() => {
-      void (action === 'library' ? pickFromLibrary() : takePhoto());
+      void (async () => {
+        const asset = action === 'library' ? await pickFromLibrary() : await takePhoto();
+        await applyPhoto(asset?.uri, asset?.mimeType);
+      })();
     }, 280);
   };
+
+  const saveCover = async (uri: string) => {
+    const userId = session?.user.id;
+    if (!userId) return;
+    setCoverSaving(true);
+    try {
+      const nextPath = await uploadCover(userId, uri);
+      const { error } = await supabase.from('profiles').update({ cover_path: nextPath }).eq('user_id', userId);
+      if (error) throw error;
+      const nextUrl = (await signedCoverUrl(nextPath)) ?? uri;
+      setCoverPath(nextPath);
+      setCoverUri(nextUrl);
+      setCropUri(null);
+    } catch {
+      Alert.alert('대문 사진을 저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+    } finally {
+      setCoverSaving(false);
+    }
+  };
+
+  const chooseCover = (action: 'library' | 'camera' | 'reset') => {
+    setCoverMenu(false);
+    if (action === 'reset') {
+      const userId = session?.user.id;
+      setCoverPath(null);
+      setCoverUri(null);
+      if (!userId) return;
+      void supabase
+        .from('profiles')
+        .update({ cover_path: null })
+        .eq('user_id', userId)
+        .then(({ error }) => {
+          if (error) Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+        });
+      return;
+    }
+    setTimeout(() => {
+      void (async () => {
+        const asset = action === 'library' ? await pickFromLibrary() : await takePhoto();
+        if (asset?.uri) setCropUri(asset.uri);
+      })();
+    }, 280);
+  };
+
+  const closeCrop = useCallback(() => {
+    if (!coverSaving) setCropUri(null);
+  }, [coverSaving]);
 
   const copyInvite = async () => {
     if (!inviteCode) return;
@@ -384,6 +452,11 @@ export default function MyPageScreen() {
         </Group>
 
         <Group label="설정">
+          <Row
+            label="대문 사진"
+            value={coverPath ? '변경' : '추가'}
+            onPress={() => setCoverMenu(true)}
+          />
           <SwitchRow label="알림" value={alarmOn} onValueChange={setAlarmOn} />
           {partnerName ? <SinceRow value={since} onChange={setSince} /> : null}
           <Row label="데이터 내보내기" onPress={exportData} last />
@@ -403,6 +476,27 @@ export default function MyPageScreen() {
           <MenuRow label="취소" onPress={() => setPhotoMenu(false)} last />
         </View>
       </FormSheet>
+
+      <FormSheet visible={coverMenu} onClose={() => setCoverMenu(false)}>
+        <View style={styles.menu}>
+          <MenuRow label="앨범에서 선택" onPress={() => chooseCover('library')} />
+          <MenuRow label="사진촬영" onPress={() => chooseCover('camera')} />
+          {coverPath || coverUri ? (
+            <MenuRow label="기본 이미지로 변경" onPress={() => chooseCover('reset')} />
+          ) : null}
+          <MenuRow label="취소" onPress={() => setCoverMenu(false)} last />
+        </View>
+      </FormSheet>
+
+      <CoverCropModal
+        uri={cropUri}
+        visible={cropUri !== null}
+        saving={coverSaving}
+        onCancel={closeCrop}
+        onConfirm={(uri) => {
+          void saveCover(uri);
+        }}
+      />
 
       <FormSheet visible={editor !== null} onClose={() => setEditor(null)}>
         {editor === 'nickname' ? (

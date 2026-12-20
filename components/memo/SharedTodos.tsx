@@ -5,17 +5,21 @@ import Swipeable, { SwipeDirection } from 'react-native-gesture-handler/Reanimat
 import { EmptyList } from '@/components/memo/EmptyList';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Checkbox } from '@/components/ui/Checkbox';
-import { MEMBERS, type SharedTodo } from '@/constants/memo-data';
+import type { SharedTodo } from '@/constants/memo-data';
 import { palette, radius, shadow } from '@/constants/theme';
+import type { TodoMember } from '@/lib/todo';
 import { assigneeTone, compareByDueDate, dueListLabel } from '@/lib/todo-due';
 
 const DESTRUCTIVE = '#E15B4A';
 
-const FILTERS = ['전체', '함께', ...MEMBERS] as const;
-type Filter = (typeof FILTERS)[number];
+type Filter = '전체' | '함께' | string;
 
 type Props = {
   items: SharedTodo[];
+  members: TodoMember[];
+  paired: boolean;
+  loading?: boolean;
+  error?: string | null;
   onToggle: (id: string) => void;
   onPress: (item: SharedTodo) => void;
   onDelete: (id: string) => void;
@@ -24,10 +28,22 @@ type Props = {
 
 function matches(item: SharedTodo, filter: Filter) {
   if (filter === '전체') return true;
+  if (filter === '함께') return item.shared;
   return item.assignee === filter;
 }
 
-export function SharedTodos({ items, onToggle, onPress, onDelete, onClearDone }: Props) {
+export function SharedTodos({
+  items,
+  members,
+  paired,
+  loading = false,
+  error = null,
+  onToggle,
+  onPress,
+  onDelete,
+  onClearDone,
+}: Props) {
+  const filters = paired ? ['전체', '함께', ...members.map((member) => member.nickname)] : ['전체'];
   const [filter, setFilter] = useState<Filter>('전체');
   const [doneOpen, setDoneOpen] = useState(false);
   const visible = items.filter((item) => matches(item, filter));
@@ -36,30 +52,38 @@ export function SharedTodos({ items, onToggle, onPress, onDelete, onClearDone }:
     .filter((item) => item.done)
     .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
 
+  if (loading && items.length === 0) {
+    return <EmptyList title="할 일을 불러오는 중이에요" subtitle="잠시만 기다려 주세요" />;
+  }
+
+  if (error && items.length === 0) {
+    return <EmptyList title="할 일을 불러오지 못했어요" subtitle="잠시 후 다시 열어 주세요" />;
+  }
+
   if (items.length === 0) {
-    return (
-      <EmptyList title="함께 챙길 일이 아직 없어요" subtitle="함께 챙길 일이 생기면 여기에 모아 둘게요" />
-    );
+    return <EmptyList title="챙길 일이 아직 없어요" subtitle="할 일이 생기면 여기에 모아 둘게요" />;
   }
 
   return (
     <View style={styles.container}>
-      <View style={styles.filters} accessibilityRole="tablist">
-        {FILTERS.map((option) => {
-          const selected = option === filter;
-          return (
-            <Pressable
-              key={option}
-              onPress={() => setFilter(option)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              accessibilityLabel={`${option} 할 일`}
-              style={[styles.chip, selected && styles.chipSelected]}>
-              <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {filters.length > 1 ? (
+        <View style={styles.filters} accessibilityRole="tablist">
+          {filters.map((option) => {
+            const selected = option === filter;
+            return (
+              <Pressable
+                key={option}
+                onPress={() => setFilter(option)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`${option} 할 일`}
+                style={[styles.chip, selected && styles.chipSelected]}>
+                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {visible.length === 0 ? (
         <Text style={styles.emptyFilter}>해당하는 할 일이 없어요</Text>
@@ -125,7 +149,7 @@ function TodoRow({
   onPress: (item: SharedTodo) => void;
   onDelete: (id: string) => void;
 }) {
-  const tone = assigneeTone(item.assignee);
+  const tone = assigneeTone(item.assignee, item.tone);
   const due = item.done ? null : dueListLabel(item.dueDate);
 
   return (

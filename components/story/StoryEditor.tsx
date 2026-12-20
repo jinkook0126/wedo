@@ -18,9 +18,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DateTimeField } from '@/components/calendar/DateTimeField';
+import { useBuckets } from '@/components/memo/BucketsProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ContentSheet } from '@/components/ui/ContentSheet';
-import { initialBucketItems } from '@/constants/memo-data';
 import { palette, radius } from '@/constants/theme';
 import { toDateKey } from '@/lib/date';
 
@@ -34,6 +34,7 @@ type Picker = 'tag' | 'place' | 'bucket' | null;
 export function StoryEditor({ postId }: { postId?: string }) {
   const navigation = useNavigation();
   const { posts, tags, addPost, updatePost, removePost } = useStories();
+  const { items: bucketItems } = useBuckets();
   const post = postId ? posts.find((item) => item.id === postId) : undefined;
   const removed = useRef(false);
 
@@ -46,7 +47,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
   const [picker, setPicker] = useState<Picker>(null);
 
   const tag = tags.find((item) => item.id === tagId);
-  const bucket = initialBucketItems.find((item) => item.id === bucketId);
+  const bucket = bucketItems.find((item) => item.id === bucketId);
   const canSave = photos.length > 0;
   const dateKey = toDateKey(date);
   const dirty =
@@ -272,6 +273,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
       />
       <BucketSheet
         visible={picker === 'bucket'}
+        items={bucketItems}
         selectedId={bucketId}
         onClose={() => setPicker(null)}
         onChange={(id) => {
@@ -360,11 +362,13 @@ function PlaceForm({
 
 function BucketSheet({
   visible,
+  items,
   selectedId,
   onClose,
   onChange,
 }: {
   visible: boolean;
+  items: { id: string; title: string; tag: string; done: boolean }[];
   selectedId: string | null;
   onClose: () => void;
   onChange: (id: string | null) => void;
@@ -395,7 +399,7 @@ function BucketSheet({
               style={styles.bucketList}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}>
-              {initialBucketItems.map((item) => {
+              {items.map((item) => {
                 const selected = item.id === selectedId;
                 return (
                   <Pressable

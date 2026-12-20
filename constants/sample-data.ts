@@ -5,6 +5,8 @@ export const COVER_PHOTO_URI =
 
 export const couple = {
   names: "지현과 진국",
+  leftName: "지현",
+  rightName: "진국",
   tagline: "언제나 너와 함께",
   startDate: new Date(2023, 5, 21),
   anniversary: { label: "우리의 기념일", date: new Date(2026, 10, 20) },

@@ -1,6 +1,7 @@
 import { ImageBackground, StyleSheet, View, type ImageSourcePropType } from "react-native";
 
-const COVER_HEIGHT = 240;
+import { COVER_HEIGHT } from "@/constants/cover";
+
 const TOP_SHADOW_HEIGHT = 90;
 const DEFAULT_COVER = require("../../assets/images/default-cover.jpg") as ImageSourcePropType;
 

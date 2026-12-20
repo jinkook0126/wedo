@@ -10,18 +10,36 @@ export type CardAnchor = { x: number; y: number; width: number; height: number }
 
 type Props = {
   memos: Memo[];
+  loading?: boolean;
+  error?: string | null;
   onPress: (id: string) => void;
   onLongPress?: (memo: Memo, anchor: CardAnchor) => void;
   selecting?: boolean;
   selectedIds?: ReadonlySet<string>;
 };
 
-export function MemoGrid({ memos, onPress, onLongPress, selecting = false, selectedIds }: Props) {
+export function MemoGrid({
+  memos,
+  loading = false,
+  error = null,
+  onPress,
+  onLongPress,
+  selecting = false,
+  selectedIds,
+}: Props) {
+  if (loading && memos.length === 0) {
+    return <EmptyList title="메모를 불러오는 중이에요" subtitle="잠시만 기다려 주세요" />;
+  }
+
+  if (error && memos.length === 0) {
+    return <EmptyList title="메모를 불러오지 못했어요" subtitle="잠시 후 다시 열어 주세요" />;
+  }
+
   if (memos.length === 0) {
     return (
       <EmptyList
         title="잊고 싶지 않은 이야기를 남겨요"
-        subtitle="사소한 생각도, 둘만의 약속도 괜찮아요"
+        subtitle="사소한 생각도 남겨도 괜찮아요"
       />
     );
   }
