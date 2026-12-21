@@ -1,17 +1,47 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { useAuth } from '@/components/auth/AuthProvider';
+import { CoupleConnectSheet } from '@/components/home/CoupleConnectSheet';
 import { CoupleSummary } from '@/components/home/CoupleSummary';
 import { CoverPhoto } from '@/components/home/CoverPhoto';
+import { SoloSummary } from '@/components/home/SoloSummary';
 import { TodoChecklist } from '@/components/home/TodoChecklist';
 import { UpcomingDays } from '@/components/home/UpcomingDays';
 import { useDays } from '@/components/home/DaysProvider';
-import { COVER_PHOTO_URI, couple, initialTodos } from '@/constants/sample-data';
-import { palette, spacing } from '@/constants/theme';
+import { couple } from '@/constants/sample-data';
+import { palette, profileThemeColor, spacing } from '@/constants/theme';
+import { COVER_OVERLAP } from '@/constants/cover';
+import { useProfile } from '@/hooks/useProfile';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { coupleQueryKeys, queryKeys } from '@/lib/query-keys';
 
-const SHEET_RADIUS = 28;
+const SHEET_RADIUS = COVER_OVERLAP;
 
 export default function HomeScreen() {
   const { days } = useDays();
+  const { session } = useAuth();
+  const userId = session?.user.id ?? '';
+  const queryClient = useQueryClient();
+  const profileQuery = useProfile();
+  const [connectOpen, setConnectOpen] = useState(false);
+  const profile = profileQuery.data
+    ? {
+        nickname: profileQuery.data.nickname || '나',
+        themeColor: profileThemeColor(profileQuery.data.theme),
+        photo: profileQuery.data.photoUrl,
+        cover: profileQuery.data.coverUrl,
+        inviteCode: profileQuery.data.inviteCode,
+        paired: profileQuery.data.paired,
+      }
+    : null;
+
+  useRefreshOnFocus([queryKeys.profile(userId), queryKeys.todos(userId)]);
+
+  const openConnect = () => {
+    setConnectOpen(true);
+  };
 
   return (
     <View style={styles.safe}>
@@ -19,13 +49,40 @@ export default function HomeScreen() {
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}>
-        <CoverPhoto uri={COVER_PHOTO_URI} />
+        <CoverPhoto uri={profile?.cover} />
         <View style={styles.sheet}>
-          <CoupleSummary names={couple.names} startDate={couple.startDate} />
+          {profile?.paired ? (
+            <CoupleSummary
+              leftName={couple.leftName}
+              rightName={couple.rightName}
+              startDate={couple.startDate}
+            />
+          ) : profile ? (
+            <SoloSummary
+              nickname={profile.nickname}
+              photo={profile.photo}
+              themeColor={profile.themeColor}
+              onConnect={openConnect}
+            />
+          ) : (
+            <View style={styles.summaryPlaceholder} />
+          )}
           <UpcomingDays days={days} />
-          <TodoChecklist initialItems={initialTodos} />
+          <TodoChecklist />
         </View>
       </ScrollView>
+      <CoupleConnectSheet
+        visible={connectOpen}
+        inviteCode={profile?.inviteCode ?? ''}
+        onClose={() => setConnectOpen(false)}
+        onConnected={() => {
+          setConnectOpen(false);
+          if (!userId) return;
+          for (const queryKey of coupleQueryKeys(userId)) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }}
+      />
     </View>
   );
 }
@@ -48,5 +105,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,
     backgroundColor: palette.bg,
+  },
+  summaryPlaceholder: {
+    height: 42,
   },
 });

@@ -9,13 +9,12 @@ import { supabase } from '@/lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
 
-export type LoginProvider = 'kakao' | 'apple' | 'google' | 'naver';
+export type LoginProvider = 'kakao' | 'apple' | 'google';
 
 const OAUTH_PROVIDER = {
   kakao: 'kakao',
   apple: 'apple',
   google: 'google',
-  naver: 'custom:naver',
 } as const;
 
 export type ProfileDraft = {
@@ -134,16 +133,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const createProfile = useCallback(async (draft: ProfileDraft) => {
     const userId = session?.user.id;
     if (!userId) throw new Error('signed out');
-    const { error } = await supabase.from('profiles').insert({
+    const row = {
       user_id: userId,
       nickname: draft.nickname,
       theme: draft.theme,
       birthday: draft.birthday,
       avatar_path: draft.avatarPath,
-    });
-    if (error && error.code !== '23505') throw error;
-    setMember(true);
-    setMemberReady(true);
+    };
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { error } = await supabase.from('profiles').insert(row);
+      if (!error || (error.code === '23505' && `${error.message} ${error.details ?? ''}`.includes('user_id'))) {
+        setMember(true);
+        setMemberReady(true);
+        return;
+      }
+      const detail = `${error.message} ${error.details ?? ''}`;
+      if (error.code === '23505' && detail.includes('invite_code') && attempt < 4) continue;
+      throw error;
+    }
   }, [session?.user.id]);
 
   return (

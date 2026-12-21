@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -10,6 +10,7 @@ import {
   ACHIEVEMENT_TOAST_HEIGHT,
   AchievementToast,
 } from '@/components/memo/AchievementToast';
+import { useBuckets } from '@/components/memo/BucketsProvider';
 import { MemoContextMenu } from '@/components/memo/MemoContextMenu';
 import { MemoGrid, type CardAnchor } from '@/components/memo/MemoGrid';
 import { AddBucketSheet, EditBucketSheet, type NewBucketItem } from '@/components/memo/MemoSheets';
@@ -17,15 +18,13 @@ import { AddTodoSheet, EditTodoSheet, type NewTodo } from '@/components/memo/Tod
 import { MemoTabs } from '@/components/memo/MemoTabs';
 import { useMemos } from '@/components/memo/MemosProvider';
 import { SharedTodos } from '@/components/memo/SharedTodos';
+import { useTodos } from '@/components/memo/TodosProvider';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { queryKeys } from '@/lib/query-keys';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
-import {
-  initialBucketItems,
-  initialSharedTodos,
-  type BucketItem,
-  type Memo,
-  type SharedTodo,
-} from '@/constants/memo-data';
+import { type BucketItem, type Memo } from '@/constants/memo-data';
 import { palette, spacing } from '@/constants/theme';
 
 const DESTRUCTIVE = '#E15B4A';
@@ -44,53 +43,61 @@ const ADD_LABELS: Record<TabValue, string> = {
   todo: '할 일 추가',
 };
 
-function todayStamp() {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
+function bucketError() {
+  Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
 }
 
-function placeBucket(items: BucketItem[], id: string, done: boolean) {
-  const current = items.find((item) => item.id === id);
-  if (!current) return items;
-  const next = done
-    ? { ...current, done: true, completedAt: todayStamp() }
-    : { ...current, done: false, completedAt: undefined };
-  const rest = items.filter((item) => item.id !== id);
-  const index = rest.findIndex((item) => item.done === done);
-  if (index < 0) return done ? [...rest, next] : [next, ...rest];
-  return [...rest.slice(0, index), next, ...rest.slice(index)];
+function memoError() {
+  Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
 }
 
-function reorderBucketItems(items: BucketItem[], ids: string[], from: number, to: number) {
-  if (from === to || from < 0 || to < 0 || from >= ids.length || to >= ids.length) return items;
-  const nextIds = [...ids];
-  const moved = nextIds.splice(from, 1)[0];
-  if (!moved) return items;
-  nextIds.splice(to, 0, moved);
-  const byId = new Map(items.map((item) => [item.id, item]));
-  const idSet = new Set(ids);
-  let cursor = 0;
-  return items.map((item) => {
-    if (!idSet.has(item.id)) return item;
-    const id = nextIds[cursor];
-    cursor += 1;
-    return byId.get(id) ?? item;
-  });
+function todoError() {
+  Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
 }
 
 export default function MemoScreen() {
-  const { memos, updateMemo, removeMemo, removeMemos } = useMemos();
+  const {
+    memos,
+    loading: memoLoading,
+    error: memoLoadError,
+    updateMemo,
+    removeMemo,
+    removeMemos,
+  } = useMemos();
+  const {
+    items: bucketItems,
+    loading: bucketLoading,
+    error: bucketLoadError,
+    addItem,
+    updateItem,
+    toggleItem,
+    revertItem,
+    removeItem,
+    reorderOpen,
+  } = useBuckets();
+  const {
+    todos,
+    members: todoMembers,
+    paired: todoPaired,
+    userId: todoUserId,
+    loading: todoLoading,
+    error: todoLoadError,
+    addTodo: persistTodo,
+    updateTodo,
+    toggleTodo,
+    removeTodo,
+    removeTodos,
+  } = useTodos();
+  const { session } = useAuth();
+  const userId = session?.user.id ?? '';
+  useRefreshOnFocus([queryKeys.memos(userId), queryKeys.buckets(userId), queryKeys.todos(userId)]);
   const { measureHost, setOverlay } = useOverlayHost();
   const [tab, setTab] = useState<TabValue>('bucket');
   const [openSheet, setOpenSheet] = useState<Exclude<TabValue, 'memo'> | null>(null);
-  const [bucketItems, setBucketItems] = useState<BucketItem[]>(initialBucketItems);
   const [editingBucket, setEditingBucket] = useState<BucketItem | null>(null);
   const [bucketDragging, setBucketDragging] = useState(false);
   const [achievedToast, setAchievedToast] = useState(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [todos, setTodos] = useState<SharedTodo[]>(initialSharedTodos);
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const editingTodo = todos.find((item) => item.id === editingTodoId) ?? null;
   const [selecting, setSelecting] = useState(false);
@@ -117,24 +124,13 @@ export default function MemoScreen() {
   };
 
   const addBucketItem = (item: NewBucketItem) => {
-    setBucketItems((prev) => [{ id: `b${Date.now()}`, ...item, done: false }, ...prev]);
     closeSheet();
+    void addItem(item).catch(bucketError);
   };
 
   const addTodo = (todo: NewTodo, keepOpen = false) => {
-    setTodos((prev) => [...prev, { id: `t${Date.now()}`, ...todo, done: false }]);
     if (!keepOpen) closeSheet();
-  };
-
-  const toggleTodo = (id: string) => {
-    setTodos((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        return item.done
-          ? { ...item, done: false, completedAt: undefined }
-          : { ...item, done: true, completedAt: todayStamp() };
-      }),
-    );
+    void persistTodo(todo).catch(todoError);
   };
 
   const openAdd = () => {
@@ -162,8 +158,8 @@ export default function MemoScreen() {
           frame={{ width: frame.width, height: frame.height }}
           onClose={closeMenu}
           onPin={(item) => {
-            updateMemo(item.id, { favorite: !item.favorite });
             closeMenu();
+            void updateMemo(item.id, { favorite: !item.favorite }).catch(memoError);
           }}
           onSelect={(item) => {
             setSelecting(true);
@@ -171,8 +167,8 @@ export default function MemoScreen() {
             closeMenu();
           }}
           onDelete={(item) => {
-            removeMemo(item.id);
             closeMenu();
+            void removeMemo(item.id).catch(memoError);
           }}
         />,
       );
@@ -205,8 +201,9 @@ export default function MemoScreen() {
             count={selectedIds.length}
             onCancel={leaveSelection}
             onDelete={() => {
-              removeMemos(selectedIds);
+              const ids = selectedIds;
               leaveSelection();
+              void removeMemos(ids).catch(memoError);
             }}
           />
         ) : (
@@ -215,24 +212,33 @@ export default function MemoScreen() {
         {tab === 'bucket' && (
           <BucketList
             items={bucketItems}
+            loading={bucketLoading}
+            error={bucketLoadError}
             onToggle={(id) => {
               const item = bucketItems.find((entry) => entry.id === id);
               if (!item) return;
               if (!item.done) showAchievedToast();
-              setBucketItems((prev) => placeBucket(prev, id, !item.done));
+              void toggleItem(id).catch(() => {
+                if (!item.done) setAchievedToast(0);
+                bucketError();
+              });
             }}
             onPress={setEditingBucket}
             onDelete={(id) => {
-              setBucketItems((prev) => prev.filter((item) => item.id !== id));
               setEditingBucket((current) => (current?.id === id ? null : current));
+              void removeItem(id).catch(bucketError);
             }}
-            onReorder={(ids, from, to) => setBucketItems((prev) => reorderBucketItems(prev, ids, from, to))}
+            onReorder={(ids, from, to) => {
+              void reorderOpen(ids, from, to).catch(bucketError);
+            }}
             onDragActive={setBucketDragging}
           />
         )}
         {tab === 'memo' && (
           <MemoGrid
             memos={memos}
+            loading={memoLoading}
+            error={memoLoadError}
             selecting={selecting}
             selectedIds={new Set(selectedIds)}
             onPress={(id) => {
@@ -248,16 +254,21 @@ export default function MemoScreen() {
         {tab === 'todo' && (
           <SharedTodos
             items={todos}
-            onToggle={toggleTodo}
+            members={todoMembers}
+            paired={todoPaired}
+            loading={todoLoading}
+            error={todoLoadError}
+            onToggle={(id) => {
+              void toggleTodo(id).catch(todoError);
+            }}
             onPress={(item) => setEditingTodoId(item.id)}
             onDelete={(id) => {
-              setTodos((prev) => prev.filter((item) => item.id !== id));
               setEditingTodoId((current) => (current === id ? null : current));
+              void removeTodo(id).catch(todoError);
             }}
             onClearDone={(ids) => {
-              const remove = new Set(ids);
-              setTodos((prev) => prev.filter((item) => !remove.has(item.id)));
-              setEditingTodoId((current) => (current && remove.has(current) ? null : current));
+              setEditingTodoId((current) => (current && ids.includes(current) ? null : current));
+              void removeTodos(ids).catch(todoError);
             }}
           />
         )}
@@ -282,20 +293,23 @@ export default function MemoScreen() {
         item={editingBucket}
         onClose={() => setEditingBucket(null)}
         onSave={(id, value) => {
-          setBucketItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...value } : item)));
           setEditingBucket(null);
+          void updateItem(id, value).catch(bucketError);
         }}
         onRevert={(id) => {
-          setBucketItems((prev) => placeBucket(prev, id, false));
           setEditingBucket(null);
+          void revertItem(id).catch(bucketError);
         }}
         onDelete={(id) => {
-          setBucketItems((prev) => prev.filter((item) => item.id !== id));
           setEditingBucket(null);
+          void removeItem(id).catch(bucketError);
         }}
       />
       <AddTodoSheet
         visible={openSheet === 'todo'}
+        members={todoMembers}
+        paired={todoPaired}
+        userId={todoUserId}
         onClose={closeSheet}
         onSave={(todo) => addTodo(todo)}
         onSaveAndContinue={(todo) => addTodo(todo, true)}
@@ -303,14 +317,17 @@ export default function MemoScreen() {
       <EditTodoSheet
         visible={editingTodo != null}
         item={editingTodo}
+        members={todoMembers}
+        paired={todoPaired}
+        userId={todoUserId}
         onClose={() => setEditingTodoId(null)}
         onSave={(id, value) => {
-          setTodos((prev) => prev.map((item) => (item.id === id ? { ...item, ...value } : item)));
           setEditingTodoId(null);
+          void updateTodo(id, value).catch(todoError);
         }}
         onDelete={(id) => {
-          setTodos((prev) => prev.filter((item) => item.id !== id));
           setEditingTodoId(null);
+          void removeTodo(id).catch(todoError);
         }}
       />
     </SafeAreaView>

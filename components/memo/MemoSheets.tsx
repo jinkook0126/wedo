@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 
+import type { NewBucketItem } from '@/components/memo/BucketsProvider';
 import { useStories } from '@/components/story/StoriesProvider';
-import { FormSheet } from '@/components/ui/FormSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { FormSheet } from '@/components/ui/FormSheet';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
 import { BUCKET_TAGS, type BucketItem } from '@/constants/memo-data';
 import { storyRelativeDay } from '@/constants/story-data';
@@ -20,7 +21,7 @@ type SheetProps<T> = {
 
 const DESTRUCTIVE = '#E15B4A';
 
-export type NewBucketItem = { title: string; tag: string; note: string; completedAt?: string };
+export type { NewBucketItem };
 
 export function AddBucketSheet({ visible, onClose, onSave }: SheetProps<NewBucketItem>) {
   return (
@@ -144,7 +145,7 @@ function BucketForm({
       <TextInput
         value={title}
         onChangeText={setTitle}
-        placeholder="함께 이루고 싶은 일"
+        placeholder="이루고 싶은 일"
         placeholderTextColor={palette.muted}
         maxLength={40}
         returnKeyType="done"

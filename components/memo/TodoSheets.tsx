@@ -5,29 +5,53 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { FormSheet } from '@/components/ui/FormSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
-import { MEMBERS, type SharedTodo } from '@/constants/memo-data';
+import type { SharedTodo } from '@/constants/memo-data';
 import { palette, radius } from '@/constants/theme';
 import { buildMonthWeeks, fromDateKey, isSameDay, toDateKey, weekdayLabels } from '@/lib/date';
-import { assigneeTone, dueChipLabel, dueOverdueHint } from '@/lib/todo-due';
+import type { TodoMember } from '@/lib/todo';
+import { assigneeTone, dueChipLabel, dueOverdueHint, themeTone } from '@/lib/todo-due';
 
 const DESTRUCTIVE = '#E15B4A';
-const ASSIGNEES = ['함께', ...MEMBERS] as const;
 
 export type NewTodo = {
   title: string;
-  shared: boolean;
-  assignee: string;
+  assigneeId: string | null;
   dueDate?: string;
+};
+
+type AssigneeOption = {
+  id: string | null;
+  label: string;
+  tone: { fg: string; bg: string };
 };
 
 type SheetProps = {
   visible: boolean;
   onClose: () => void;
+  members: TodoMember[];
+  paired: boolean;
+  userId: string | null;
 };
+
+function assigneeOptions(members: TodoMember[], paired: boolean, userId: string | null): AssigneeOption[] {
+  const people = members.map((member) => ({
+    id: member.userId,
+    label: member.nickname,
+    tone: themeTone(member.theme),
+  }));
+  if (!paired) {
+    const self = people.find((option) => option.id === userId) ?? people[0];
+    return self ? [self] : [];
+  }
+  return [{ id: null, label: '함께', tone: assigneeTone('함께') }, ...people];
+}
 
 export function AddTodoSheet({
   visible,
   onClose,
+  members,
+  paired,
+  userId,
   onSave,
   onSaveAndContinue,
 }: SheetProps & {
@@ -36,7 +60,15 @@ export function AddTodoSheet({
 }) {
   return (
     <FormSheet visible={visible} onClose={onClose}>
-      <TodoForm mode="create" onClose={onClose} onSave={onSave} onSaveAndContinue={onSaveAndContinue} />
+      <TodoForm
+        mode="create"
+        members={members}
+        paired={paired}
+        userId={userId}
+        onClose={onClose}
+        onSave={onSave}
+        onSaveAndContinue={onSaveAndContinue}
+      />
     </FormSheet>
   );
 }
@@ -44,6 +76,9 @@ export function AddTodoSheet({
 export function EditTodoSheet({
   visible,
   item,
+  members,
+  paired,
+  userId,
   onClose,
   onSave,
   onDelete,
@@ -58,6 +93,9 @@ export function EditTodoSheet({
         <TodoForm
           mode="edit"
           initial={item}
+          members={members}
+          paired={paired}
+          userId={userId}
           onClose={onClose}
           onSave={(value) => onSave(item.id, value)}
           onDelete={() => onDelete(item.id)}
@@ -70,28 +108,35 @@ export function EditTodoSheet({
 function TodoForm({
   mode,
   initial,
+  members,
+  paired,
+  userId,
   onClose,
   onSave,
   onSaveAndContinue,
   onDelete,
 }: {
   mode: 'create' | 'edit';
-  initial?: Pick<SharedTodo, 'title' | 'assignee' | 'dueDate'>;
+  initial?: Pick<SharedTodo, 'title' | 'assigneeId' | 'dueDate'>;
+  members: TodoMember[];
+  paired: boolean;
+  userId: string | null;
   onClose: () => void;
   onSave: (value: NewTodo) => void;
   onSaveAndContinue?: (value: NewTodo) => void;
   onDelete?: () => void;
 }) {
+  const options = useMemo(() => assigneeOptions(members, paired, userId), [members, paired, userId]);
+  const defaultAssignee = paired ? (userId ?? options[0]?.id ?? null) : (userId ?? options[0]?.id ?? null);
   const [title, setTitle] = useState(initial?.title ?? '');
-  const [assignee, setAssignee] = useState(initial?.assignee ?? '함께');
+  const [assigneeId, setAssigneeId] = useState<string | null>(initial?.assigneeId ?? defaultAssignee);
   const [dueDate, setDueDate] = useState<string | undefined>(initial?.dueDate);
   const canSave = title.trim().length > 0;
   const hint = dueOverdueHint(dueDate);
 
   const value = (): NewTodo => ({
     title: title.trim(),
-    assignee,
-    shared: assignee === '함께',
+    assigneeId: paired ? assigneeId : userId,
     dueDate,
   });
 
@@ -111,26 +156,28 @@ function TodoForm({
       <TextInput
         value={title}
         onChangeText={setTitle}
-        placeholder="무엇을 함께 할까요?"
+        placeholder="무엇을 할까요?"
         placeholderTextColor={palette.muted}
         maxLength={40}
         returnKeyType="done"
         style={mode === 'create' ? styles.createInput : styles.editTitle}
       />
-      <View style={styles.field}>
-        <Text style={styles.fieldLabel}>담당</Text>
-        <View style={styles.chips} accessibilityRole="radiogroup">
-          {ASSIGNEES.map((option) => (
-            <ToneChip
-              key={option}
-              label={option}
-              selected={option === assignee}
-              tone={assigneeTone(option)}
-              onPress={() => setAssignee(option)}
-            />
-          ))}
+      {paired ? (
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>담당</Text>
+          <View style={styles.chips} accessibilityRole="radiogroup">
+            {options.map((option) => (
+              <ToneChip
+                key={option.id ?? 'together'}
+                label={option.label}
+                selected={option.id === assigneeId}
+                tone={option.tone}
+                onPress={() => setAssigneeId(option.id)}
+              />
+            ))}
+          </View>
         </View>
-      </View>
+      ) : null}
       <DueField dueDate={dueDate} onChange={setDueDate} />
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {mode === 'edit' && onDelete ? (

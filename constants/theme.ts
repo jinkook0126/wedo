@@ -51,6 +51,20 @@ export const shadow = {
   card: '0px 3px 16px 0px rgba(35, 45, 40, 0.04)',
 } as const;
 
+export const profileThemes = [
+  { id: 'green', label: '초록', color: '#6E917C' },
+  { id: 'blue', label: '하늘', color: '#7B8CC0' },
+  { id: 'purple', label: '보라', color: '#8B78B4' },
+  { id: 'gold', label: '노랑', color: '#C9A04A' },
+  { id: 'teal', label: '청록', color: '#4A9A96' },
+] as const;
+
+export type ProfileThemeId = (typeof profileThemes)[number]['id'];
+
+export function profileThemeColor(theme: string | null | undefined) {
+  return profileThemes.find((item) => item.id === theme)?.color ?? profileThemes[0].color;
+}
+
 export type Tone = 'accent' | 'green' | 'blue';
 
 export const toneColors: Record<Tone, { fg: string; bg: string }> = {

@@ -18,27 +18,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMemos } from '@/components/memo/MemosProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Pill } from '@/components/ui/Pill';
-import { CURRENT_USER } from '@/constants/story-data';
 import { palette, spacing } from '@/constants/theme';
+import { formatMemoStamp } from '@/lib/memo';
 
 function focusInput(input: TextInputInstance | null) {
   (input as (TextInputInstance & { focus?: () => void }) | null)?.focus?.();
 }
 
-function formatMemoStamp(date: Date) {
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
-  const period = hours < 12 ? '오전' : '오후';
-  const hour = hours % 12 || 12;
-  const time = minutes === 0 ? `${period} ${hour}시` : `${period} ${hour}시 ${minutes}분`;
-
-  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  const today = new Date();
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const diff = Math.round((day.getTime() - todayStart.getTime()) / 86_400_000);
-  if (diff === 0) return `오늘 ${time}`;
-  if (diff === -1) return `어제 ${time}`;
-  return `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
+function memoError() {
+  Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
 }
 
 export default function MemoDetailScreen() {
@@ -46,8 +34,9 @@ export default function MemoDetailScreen() {
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
   const isNew = id === 'new';
   const navigation = useNavigation();
-  const { memos, addMemo, updateMemo, removeMemo } = useMemos();
+  const { memos, loading, addMemo, updateMemo, removeMemo } = useMemos();
   const memo = memos.find((item) => item.id === id);
+  const [saving, setSaving] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = isNew || editingId === id;
@@ -99,9 +88,9 @@ export default function MemoDetailScreen() {
   }, [isNew]);
 
   useEffect(() => {
-    if (!id || isNew || memo || removed.current) return;
+    if (!id || isNew || loading || memo || removed.current) return;
     router.back();
-  }, [id, isNew, memo]);
+  }, [id, isNew, loading, memo]);
 
   const startEditing = () => {
     if (!memo) return;
@@ -117,28 +106,33 @@ export default function MemoDetailScreen() {
       return;
     }
     if (!memo) return;
-    updateMemo(memo.id, { favorite: !memo.favorite });
+    void updateMemo(memo.id, { favorite: !memo.favorite }).catch(memoError);
   };
 
   const save = () => {
-    if (!canSave) return;
+    if (!canSave || saving) return;
     const next = {
       title: title.trim() || body.trim().split('\n')[0].slice(0, 40),
       body: body.trim(),
       favorite,
     };
-    if (isNew) {
-      const memoId = addMemo({
-        ...next,
-        author: CURRENT_USER,
-        date: formatMemoStamp(new Date()),
-      });
-      router.replace({ pathname: '/memo/[id]', params: { id: memoId } });
-      return;
-    }
-    if (!memo) return;
-    updateMemo(memo.id, next);
-    setEditingId(null);
+    setSaving(true);
+    void (async () => {
+      try {
+        if (isNew) {
+          const memoId = await addMemo(next);
+          router.replace({ pathname: '/memo/[id]', params: { id: memoId } });
+          return;
+        }
+        if (!memo) return;
+        await updateMemo(memo.id, next);
+        setEditingId(null);
+      } catch {
+        memoError();
+      } finally {
+        setSaving(false);
+      }
+    })();
   };
 
   const remove = () => {
@@ -150,18 +144,27 @@ export default function MemoDetailScreen() {
         style: 'destructive',
         onPress: () => {
           removed.current = true;
-          removeMemo(memo.id);
-          router.back();
+          void removeMemo(memo.id)
+            .then(() => router.back())
+            .catch(() => {
+              removed.current = false;
+              memoError();
+            });
         },
       },
     ]);
   };
 
+  if (!isNew && loading && !memo) return null;
   if (!isNew && !memo) return null;
 
   const pinned = editing ? favorite : !!memo?.favorite;
-  const author = memo?.author ?? CURRENT_USER;
-  const dateLabel = isNew ? formatMemoStamp(new Date()) : (memo?.date ?? '');
+  const author = memo?.author;
+  const dateLabel = isNew
+    ? formatMemoStamp(new Date())
+    : memo?.createdAt
+      ? formatMemoStamp(memo.createdAt)
+      : (memo?.date ?? '');
   const meta = author ? `${author} · ${dateLabel}` : dateLabel;
 
   return (
@@ -188,13 +191,13 @@ export default function MemoDetailScreen() {
           {editing ? (
             <Pressable
               onPress={save}
-              disabled={!canSave}
+              disabled={!canSave || saving}
               accessibilityRole="button"
               accessibilityLabel="저장"
-              accessibilityState={{ disabled: !canSave }}
+              accessibilityState={{ disabled: !canSave || saving }}
               hitSlop={8}
-              style={({ pressed }) => [styles.iconButton, pressed && canSave && styles.pressed]}>
-              <AppIcon name="check" color={canSave ? palette.accent : palette.muted} size={22} />
+              style={({ pressed }) => [styles.iconButton, pressed && canSave && !saving && styles.pressed]}>
+              <AppIcon name="check" color={canSave && !saving ? palette.accent : palette.muted} size={22} />
             </Pressable>
           ) : (
             <Pressable

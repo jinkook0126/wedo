@@ -131,7 +131,7 @@ function profileDefaults(metadata: Record<string, unknown>) {
 }
 
 export default function SetupScreen() {
-  const { session, createProfile, signOut } = useAuth();
+  const { session, createProfile } = useAuth();
   const defaults = profileDefaults({
     ...(session?.user.identities?.[0]?.identity_data ?? {}),
     ...(session?.user.user_metadata ?? {}),
@@ -144,7 +144,6 @@ export default function SetupScreen() {
   const [birthday, setBirthday] = useState<Date | null>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
   const savingRef = useRef(false);
   const selected = THEMES.find((item) => item.id === theme) ?? THEMES[0];
   const showingPhoto = Boolean(photo) && !photoFailed;
@@ -199,27 +198,6 @@ export default function SetupScreen() {
     setTimeout(() => {
       void (action === 'library' ? pickFromLibrary() : takePhoto());
     }, 280);
-  };
-
-  const logout = async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSigningOut(true);
-    try {
-      await signOut();
-    } catch {
-      savingRef.current = false;
-      setSigningOut(false);
-      Alert.alert('로그아웃하지 못했어요', '잠시 후 다시 시도해 주세요.');
-    }
-  };
-
-  const confirmLogout = () => {
-    if (savingRef.current) return;
-    Alert.alert('로그아웃할까요?', undefined, [
-      { text: '취소', style: 'cancel' },
-      { text: '로그아웃', style: 'destructive', onPress: () => void logout() },
-    ]);
   };
 
   const complete = async () => {
@@ -359,28 +337,15 @@ export default function SetupScreen() {
       <View style={styles.footer}>
         <Pressable
           onPress={() => void complete()}
-          disabled={saving || signingOut}
+          disabled={saving}
           accessibilityRole="button"
           accessibilityLabel="시작하기"
-          accessibilityState={{ disabled: saving || signingOut, busy: saving }}
-          style={({ pressed }) => [styles.start, (pressed || saving || signingOut) && styles.pressed]}>
+          accessibilityState={{ disabled: saving, busy: saving }}
+          style={({ pressed }) => [styles.start, (pressed || saving) && styles.pressed]}>
           {saving ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.startLabel}>시작하기</Text>
-          )}
-        </Pressable>
-        <Pressable
-          onPress={confirmLogout}
-          disabled={saving || signingOut}
-          accessibilityRole="button"
-          accessibilityLabel="로그아웃"
-          accessibilityState={{ disabled: saving || signingOut, busy: signingOut }}
-          style={({ pressed }) => [styles.logout, pressed && styles.pressed]}>
-          {signingOut ? (
-            <ActivityIndicator color="#9A968E" />
-          ) : (
-            <Text style={styles.logoutLabel}>로그아웃</Text>
           )}
         </Pressable>
       </View>
@@ -669,19 +634,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  logout: {
-    alignSelf: 'center',
-    marginTop: 8,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoutLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#9A968E',
   },
   pressed: {
     opacity: 0.7,
