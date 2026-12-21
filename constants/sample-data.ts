@@ -36,38 +36,7 @@ export const ddayAlarmLabel: Record<DdayAlarm, string> = {
   "week-before-9": "일주일 전 오전 9시",
 };
 
-export const upcomingDays: UpcomingDay[] = [
-  {
-    id: "d1",
-    title: couple.anniversary.label,
-    date: couple.anniversary.date,
-    tone: "accent",
-  },
-  {
-    id: "d2",
-    title: "크리스마스",
-    date: new Date(2026, 11, 25),
-    tone: "blue",
-  },
-  { id: "d3", title: "새해 첫날", date: new Date(2027, 0, 1), tone: "green" },
-  { id: "d4", title: "1,300일", date: new Date(2027, 0, 9), tone: "accent" },
-  {
-    id: "d5",
-    title: "발렌타인데이",
-    date: new Date(2027, 1, 14),
-    tone: "green",
-  },
-  { id: "d6", title: "화이트데이", date: new Date(2027, 2, 14), tone: "blue" },
-  { id: "p1", title: "우리가 만난 날", date: couple.startDate, tone: "accent" },
-  {
-    id: "p2",
-    title: "첫 크리스마스",
-    date: new Date(2023, 11, 25),
-    tone: "green",
-  },
-  { id: "p3", title: "1주년", date: new Date(2024, 5, 21), tone: "blue" },
-  { id: "p4", title: "1,000일", date: new Date(2026, 2, 17), tone: "accent" },
-];
+export const upcomingDays: UpcomingDay[] = [];
 
 export type TodoItem = {
   id: string;
@@ -145,55 +114,4 @@ export type CalendarDay = {
   photo?: string;
 };
 
-export const calendarDays: Record<string, CalendarDay> = {
-  "2026-11-01": { photo: COVER_PHOTO_URI },
-  "2026-11-04": {
-    events: [{ id: "e1", title: "장보기", tone: "green", time: "18:30", assignee: "지현" }],
-  },
-  "2026-11-06": {
-    events: [
-      {
-        id: "e2",
-        title: "점심 같이 먹기",
-        tone: "green",
-        time: "12:30",
-        endTime: "13:30",
-        memo: "회사 앞 파스타집",
-        assignee: "함께",
-      },
-      {
-        id: "e3",
-        title: "퇴근 후 산책",
-        tone: "blue",
-        time: "20:00",
-        endTime: "21:00",
-        assignee: "진국",
-      },
-    ],
-  },
-  "2026-11-07": {
-    events: [
-      { id: "e4", title: "영화 데이트", tone: "accent", time: "15:00", assignee: "함께" },
-      { id: "e5", title: "빨래", tone: "blue", assignee: "지현" },
-    ],
-    photo: COVER_PHOTO_URI,
-  },
-  "2026-11-12": {
-    events: [{ id: "e6", title: "진국 회식", tone: "blue", time: "19:00", assignee: "진국" }],
-  },
-  "2026-11-14": {
-    events: [
-      { id: "e7", title: "캠핑", tone: "green", time: "10:00", assignee: "함께", storyId: "p3" },
-      { id: "e8", title: "바베큐", tone: "accent", time: "18:00", assignee: "함께" },
-      { id: "e9", title: "사진 정리", tone: "blue", assignee: "지현" },
-    ],
-    photo: COVER_PHOTO_URI,
-  },
-  "2026-11-20": {
-    events: [{ id: "e10", title: "기념일", tone: "accent", assignee: "함께", asDday: true }],
-  },
-  "2026-11-22": { photo: COVER_PHOTO_URI },
-  "2026-11-27": {
-    events: [{ id: "e11", title: "지현 생일", tone: "accent", assignee: "지현", asDday: true }],
-  },
-};
+export const calendarDays: Record<string, CalendarDay> = {};

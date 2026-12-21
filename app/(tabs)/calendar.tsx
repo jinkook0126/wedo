@@ -1,36 +1,26 @@
 import { useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddEventSheet, type SavedEvent } from '@/components/calendar/AddEventSheet';
+import { useCalendarEvents } from '@/components/calendar/CalendarEventsProvider';
 import { CalendarGrid } from '@/components/calendar/CalendarGrid';
 import { DaySchedule } from '@/components/calendar/DaySchedule';
 import { MonthPicker } from '@/components/calendar/MonthPicker';
 import { useDays } from '@/components/home/DaysProvider';
+import { useTodos } from '@/components/memo/TodosProvider';
 import { useStories } from '@/components/story/StoriesProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { MEMBERS } from '@/constants/memo-data';
-import {
-  calendarDays,
-  type CalendarDay,
-  type CalendarEvent,
-  type DdayAlarm,
-  type EventAlarm,
-} from '@/constants/sample-data';
-import { palette, radius, shadow, spacing, typography, type Tone } from '@/constants/theme';
-import { eachDay, isSameDay, toDateKey, toTimeKey } from '@/lib/date';
-
-const FILTERS = ['전체', '함께', ...MEMBERS] as const;
-type Filter = (typeof FILTERS)[number];
-
-const EVENT_TONES: Tone[] = ['accent', 'green', 'blue'];
-
-function sortByTime(events: CalendarEvent[]) {
-  return [...events].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
-}
+import { useAuth } from '@/components/auth/AuthProvider';
+import { type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
+import { palette, radius, shadow, spacing, typography } from '@/constants/theme';
+import { useProfile } from '@/hooks/useProfile';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { isSameDay, toDateKey } from '@/lib/date';
+import { queryKeys } from '@/lib/query-keys';
 
 function startOfToday() {
   const now = new Date();
@@ -45,7 +35,7 @@ function isSameMonth(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
 }
 
-function applyFilter(days: Record<string, CalendarDay>, filter: Filter) {
+function applyFilter(days: Record<string, CalendarDay>, filter: string) {
   if (filter === '전체') return days;
   return Object.fromEntries(
     Object.entries(days).map(([key, day]) => [
@@ -55,25 +45,34 @@ function applyFilter(days: Record<string, CalendarDay>, filter: Filter) {
   );
 }
 
-function toDdayAlarm(alarm: EventAlarm): DdayAlarm | undefined {
-  if (alarm === 'none' || alarm === 'same-day-9' || alarm === 'day-before-9' || alarm === 'week-before-9') {
-    return alarm;
-  }
-  return undefined;
+function calendarError() {
+  Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
 }
 
 export default function CalendarScreen() {
   const today = startOfToday();
-  const { days: countdowns, addDay, removeDay, updateDay } = useDays();
+  const { days: countdowns } = useDays();
+  const { days, saveEvent: persistEvent, removeEvent } = useCalendarEvents();
   const { posts } = useStories();
+  const { members, paired, userId } = useTodos();
+  const { session } = useAuth();
+  const profile = useProfile();
   const { measureHost, setOverlay } = useOverlayHost();
   const titleRef = useRef<ViewInstance>(null);
   const [cursor, setCursor] = useState(() => startOfMonth(today));
   const [selectedDate, setSelectedDate] = useState(today);
-  const [days, setDays] = useState(calendarDays);
-  const [filter, setFilter] = useState<Filter>('전체');
+  const [filter, setFilter] = useState('전체');
+  const refreshUserId = session?.user.id ?? '';
+  useRefreshOnFocus([queryKeys.calendar(refreshUserId), queryKeys.ddays(refreshUserId), queryKeys.todos(refreshUserId)]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
+  const self = members.find((member) => member.userId === userId);
+  const partner = members.find((member) => member.userId !== userId);
+  const selfName = self?.nickname.trim() || profile.data?.nickname.trim() || '';
+  const partnerName = partner?.nickname.trim() || '';
+  const showFilters = paired && selfName.length > 0 && partnerName.length > 0;
+  const filters = showFilters ? ['전체', '함께', selfName, partnerName] : [];
+  const activeFilter = showFilters && filters.includes(filter) ? filter : '전체';
   const isShowingToday = isSameMonth(cursor, today) && isSameDay(selectedDate, today);
   const daysWithStories = useMemo(() => {
     const next: Record<string, CalendarDay> = { ...days };
@@ -84,7 +83,7 @@ export default function CalendarScreen() {
     }
     return next;
   }, [days, posts]);
-  const visibleDays = applyFilter(daysWithStories, filter);
+  const visibleDays = applyFilter(daysWithStories, activeFilter);
 
   const focusDate = (date: Date) => {
     setSelectedDate(date);
@@ -114,69 +113,18 @@ export default function CalendarScreen() {
   };
 
   const saveEvent = (draft: SavedEvent) => {
-    const dates = eachDay(draft.start, draft.end);
-    const startKey = toDateKey(draft.start);
-    const id = draft.id ?? `${Date.now()}`;
-    const ddayId = draft.asDday ? (draft.ddayId ?? `d${id}`) : undefined;
-    const countdown = {
-      id: ddayId ?? '',
-      title: draft.title,
-      date: new Date(draft.start.getFullYear(), draft.start.getMonth(), draft.start.getDate()),
-      tone: draft.tone,
-      pinned: draft.pinned,
-      repeatsYearly: draft.repeat === 'yearly' || undefined,
-      alarm: toDdayAlarm(draft.alarm),
-    };
-    if (draft.asDday && ddayId) {
-      if (draft.ddayId && countdowns.some((day) => day.id === draft.ddayId)) updateDay(ddayId, countdown);
-      else addDay({ ...countdown, id: ddayId });
-    } else if (draft.ddayId) {
-      removeDay(draft.ddayId);
-    }
-    setDays((prev) => {
-      const next = { ...prev };
-      if (draft.id) {
-        for (const key of Object.keys(next)) {
-          const events = next[key].events?.filter((event) => event.id !== draft.id);
-          if (events && events.length !== (next[key].events?.length ?? 0)) next[key] = { ...next[key], events };
-        }
-      }
-      const event: CalendarEvent = {
-        id,
-        title: draft.title,
-        memo: draft.memo,
-        assignee: draft.assignee,
-        alarm: draft.alarm,
-        repeat: draft.repeat,
-        asDday: draft.asDday || undefined,
-        ddayId,
-        storyId: draft.storyId,
-        time: draft.allDay ? undefined : toTimeKey(draft.start),
-        endTime: draft.allDay ? undefined : toTimeKey(draft.end),
-        span: dates.length > 1 ? { start: startKey, end: toDateKey(draft.end) } : undefined,
-        tone: draft.asDday ? draft.tone : (draft.id ? draft.tone : EVENT_TONES[(next[startKey]?.events?.length ?? 0) % EVENT_TONES.length]),
-      };
-      for (const date of dates) {
-        const key = toDateKey(date);
-        next[key] = { ...next[key], events: sortByTime([...(next[key]?.events ?? []), event]) };
-      }
-      return next;
-    });
-    closeSheet();
-    focusDate(draft.start);
+    void persistEvent(draft)
+      .then(() => {
+        closeSheet();
+        focusDate(draft.start);
+      })
+      .catch(calendarError);
   };
 
   const deleteEvent = (event: CalendarEvent) => {
-    if (event.ddayId) removeDay(event.ddayId);
-    setDays((prev) => {
-      const next = { ...prev };
-      for (const key of Object.keys(next)) {
-        const events = next[key].events?.filter((item) => item.id !== event.id);
-        if (events && events.length !== (next[key].events?.length ?? 0)) next[key] = { ...next[key], events };
-      }
-      return next;
-    });
-    closeSheet();
+    void removeEvent(event.id, event.ddayId)
+      .then(() => closeSheet())
+      .catch(calendarError);
   };
 
   const shiftMonth = (delta: number) => {
@@ -261,31 +209,24 @@ export default function CalendarScreen() {
             </View>
           }
         />
-        <View style={styles.filters} accessibilityRole="tablist">
-          {FILTERS.map((option) => {
-            const selected = option === filter;
-            return (
-              <Pressable
-                key={option}
-                onPress={() => setFilter(option)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${option} 일정`}
-                style={[styles.chip, selected && styles.chipSelected]}>
-                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
-              </Pressable>
-            );
-          })}
-          <Pressable
-            onPress={() => setFilter('전체')}
-            disabled={filter === '전체'}
-            accessibilityRole="button"
-            accessibilityLabel="필터 초기화"
-            accessibilityState={{ disabled: filter === '전체' }}
-            style={({ pressed }) => [styles.reset, pressed && filter !== '전체' && { opacity: 0.6 }]}>
-            <Text style={[styles.resetLabel, filter === '전체' && styles.resetIdle]}>초기화</Text>
-          </Pressable>
-        </View>
+        {showFilters ? (
+          <View style={styles.filters} accessibilityRole="tablist">
+            {filters.map((option) => {
+              const selected = option === activeFilter;
+              return (
+                <Pressable
+                  key={option}
+                  onPress={() => setFilter(option)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${option} 일정`}
+                  style={[styles.chip, selected && styles.chipSelected]}>
+                  <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         </View>
         <CalendarGrid
           year={cursor.getFullYear()}
@@ -298,7 +239,7 @@ export default function CalendarScreen() {
         <DaySchedule
           date={selectedDate}
           day={visibleDays[toDateKey(selectedDate)]}
-          filtered={filter !== '전체'}
+          filtered={activeFilter !== '전체'}
           onPressEvent={openEdit}
         />
       </ScrollView>
@@ -384,21 +325,6 @@ const styles = StyleSheet.create({
   },
   chipLabelSelected: {
     color: palette.accent,
-  },
-  reset: {
-    marginLeft: 'auto',
-    paddingHorizontal: 4,
-    paddingVertical: 7,
-  },
-  resetLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
-    letterSpacing: -0.2,
-    color: palette.ink,
-  },
-  resetIdle: {
-    color: palette.muted,
   },
   nav: {
     flexDirection: 'row',

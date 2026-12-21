@@ -3,6 +3,8 @@ export const queryKeys = {
   buckets: (userId: string) => ['buckets', userId] as const,
   todos: (userId: string) => ['todos', userId] as const,
   profile: (userId: string) => ['profile', userId] as const,
+  ddays: (userId: string) => ['ddays', userId] as const,
+  calendar: (userId: string) => ['calendar', userId] as const,
 };
 
 export function coupleQueryKeys(userId: string) {
@@ -11,5 +13,7 @@ export function coupleQueryKeys(userId: string) {
     queryKeys.buckets(userId),
     queryKeys.todos(userId),
     queryKeys.profile(userId),
+    queryKeys.ddays(userId),
+    queryKeys.calendar(userId),
   ];
 }

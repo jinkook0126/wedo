@@ -37,7 +37,7 @@ export default function HomeScreen() {
       }
     : null;
 
-  useRefreshOnFocus([queryKeys.profile(userId), queryKeys.todos(userId)]);
+  useRefreshOnFocus([queryKeys.profile(userId), queryKeys.todos(userId), queryKeys.ddays(userId)]);
 
   const openConnect = () => {
     setConnectOpen(true);

@@ -32,9 +32,15 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
   const [pinned, setPinned] = useState(!!day.pinned);
   const canSave = title.trim().length > 0;
 
+  const persist = (patch: { title: string; date: Date; tone: Tone; pinned: boolean }) => {
+    void updateDay(day.id, patch)
+      .then(onClose)
+      .catch(() => Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요'));
+  };
+
   const save = () => {
     if (!canSave) return;
-    const patch: Partial<UpcomingDay> = {
+    const patch = {
       title: title.trim(),
       date,
       tone,
@@ -49,17 +55,13 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
           { text: '취소', style: 'cancel' },
           {
             text: '바꾸기',
-            onPress: () => {
-              updateDay(day.id, patch);
-              onClose();
-            },
+            onPress: () => persist(patch),
           },
         ],
       );
       return;
     }
-    updateDay(day.id, patch);
-    onClose();
+    persist(patch);
   };
 
   const release = () => {
@@ -69,8 +71,9 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
         text: '해제',
         style: 'destructive',
         onPress: () => {
-          removeDay(day.id);
-          onClose();
+          void removeDay(day.id)
+            .then(onClose)
+            .catch(() => Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요'));
         },
       },
     ]);

@@ -14,9 +14,9 @@ import {
 
 import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { useDays } from '@/components/home/DaysProvider';
+import { useTodos } from '@/components/memo/TodosProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet } from '@/components/ui/FormSheet';
-import { MEMBERS } from '@/constants/memo-data';
 import {
   eventAlarmLabel,
   eventRepeatLabel,
@@ -25,8 +25,9 @@ import {
   type EventRepeat,
 } from '@/constants/sample-data';
 import { palette, radius, toneColors, type Tone } from '@/constants/theme';
+import { useProfile } from '@/hooks/useProfile';
 import { daysBetween, fromDateKey } from '@/lib/date';
-import { assigneeTone } from '@/lib/todo-due';
+import { assigneeTone, themeTone } from '@/lib/todo-due';
 
 export type NewEvent = {
   title: string;
@@ -71,7 +72,6 @@ function initialAlarm(event?: CalendarEvent | null): EventAlarm {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
-const ASSIGNEES = ['함께', ...MEMBERS] as const;
 const THEMES: Tone[] = ['accent', 'green', 'blue'];
 const TIMED_ALARMS: EventAlarm[] = ['none', 'at-time', '10-min', '30-min', '1-hour', '1-day'];
 const ALL_DAY_ALARMS: EventAlarm[] = ['none', 'same-day-9', 'day-before-9', 'week-before-9'];
@@ -125,12 +125,20 @@ type MenuState = { kind: MenuKind; rowTop: number; rowHeight: number };
 function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onClose, onSave, onDelete }: SheetFormProps) {
   const { height } = useWindowDimensions();
   const { days } = useDays();
+  const { members, paired, userId } = useTodos();
+  const profile = useProfile();
   const sheetRef = useRef<ViewInstance>(null);
   const alarmRowRef = useRef<ViewInstance>(null);
   const repeatRowRef = useRef<ViewInstance>(null);
+  const self = members.find((member) => member.userId === userId);
+  const partner = members.find((member) => member.userId !== userId);
+  const selfName = self?.nickname.trim() || profile.data?.nickname.trim() || '';
+  const partnerName = partner?.nickname.trim() || '';
+  const showAssignees = paired && selfName.length > 0 && partnerName.length > 0;
+  const assigneeChoices = showAssignees ? [selfName, partnerName, '함께'] : [];
   const [title, setTitle] = useState(editing?.title ?? '');
   const [memo, setMemo] = useState(editing?.memo ?? '');
-  const [assignee, setAssignee] = useState(editing?.assignee ?? '함께');
+  const [assignee, setAssignee] = useState<string | null>(editing?.assignee ?? null);
   const [allDay, setAllDay] = useState(editing ? !editing.time : false);
   const [asDday, setAsDday] = useState(editing?.asDday ?? false);
   const [tone, setTone] = useState<Tone>(editing?.tone ?? 'accent');
@@ -143,6 +151,19 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const endBeforeStart = allDay ? daysBetween(start, end) < 0 : end < start;
   const canSave = title.trim().length > 0 && !endBeforeStart;
   const alarmChoices = allDay ? ALL_DAY_ALARMS : TIMED_ALARMS;
+  const resolvedAssignee = !showAssignees
+    ? selfName || assignee || '함께'
+    : assignee && assigneeChoices.includes(assignee)
+      ? assignee
+      : editing?.assignee && assigneeChoices.includes(editing.assignee)
+        ? editing.assignee
+        : '함께';
+
+  const personTone = (option: string) => {
+    if (option === '함께') return assigneeTone('함께');
+    const member = option === selfName ? self : option === partnerName ? partner : undefined;
+    return member ? themeTone(member.theme) : assigneeTone(option);
+  };
 
   const updateStart = (next: Date) =>
     setRange((prev) => ({
@@ -188,7 +209,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
     start,
     end,
     allDay,
-    assignee,
+    assignee: resolvedAssignee,
     asDday,
     tone,
     pinned,
@@ -260,23 +281,25 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           style={styles.titleInput}
         />
 
-        <View style={styles.chips} accessibilityRole="radiogroup">
-          {ASSIGNEES.map((option) => {
-            const selected = option === assignee;
-            const person = assigneeTone(option);
-            return (
-              <Pressable
-                key={option}
-                onPress={() => setAssignee(option)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${option}의 일정`}
-                style={[styles.chip, selected && { backgroundColor: person.bg, borderColor: person.fg }]}>
-                <Text style={[styles.chipLabel, selected && { color: person.fg }]}>{option}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {showAssignees ? (
+          <View style={styles.chips} accessibilityRole="radiogroup">
+            {assigneeChoices.map((option) => {
+              const selected = option === resolvedAssignee;
+              const person = personTone(option);
+              return (
+                <Pressable
+                  key={option}
+                  onPress={() => setAssignee(option)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${option}의 일정`}
+                  style={[styles.chip, selected && { backgroundColor: person.bg, borderColor: person.fg }]}>
+                  <Text style={[styles.chipLabel, selected && { color: person.fg }]}>{option}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         <View>
           <SwitchRow label="하루 종일" value={allDay} onValueChange={changeAllDay} />
