@@ -126,8 +126,8 @@ export function BucketList({
   if (items.length === 0) {
     return (
       <EmptyList
-        title="우리의 다음을 꿈꿔 볼까요?"
-        subtitle="함께 해 보고 싶은 일을 적어 두면 하나씩 이룰 수 있어요"
+        title="다음을 꿈꿔 볼까요?"
+        subtitle="해 보고 싶은 일을 적어 두면 하나씩 이룰 수 있어요"
       />
     );
   }

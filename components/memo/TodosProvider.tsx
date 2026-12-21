@@ -1,7 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 
 import { useAuth } from '@/components/auth/AuthProvider';
 import type { SharedTodo } from '@/constants/memo-data';
+import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 import {
   fetchTodoState,
@@ -17,6 +19,12 @@ export type TodoInput = {
   title: string;
   assigneeId: string | null;
   dueDate?: string;
+};
+
+type TodoQueryData = {
+  rows: TodoRow[];
+  members: Map<string, TodoMember>;
+  paired: boolean;
 };
 
 type TodosContextValue = {
@@ -36,16 +44,31 @@ type TodosContextValue = {
 
 const TodosContext = createContext<TodosContextValue | null>(null);
 
+const emptyTodos: TodoQueryData = {
+  rows: [],
+  members: new Map(),
+  paired: false,
+};
+
 export function TodosProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
-  const [rows, setRows] = useState<TodoRow[]>([]);
-  const [members, setMembers] = useState<Map<string, TodoMember>>(new Map());
-  const [paired, setPaired] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  const todos = useMemo(() => rows.map((row) => mapTodo(row, members)), [members, rows]);
+  const query = useQuery({
+    queryKey: queryKeys.todos(userId ?? ''),
+    queryFn: () => fetchTodoState(userId!),
+    enabled: Boolean(userId),
+  });
+
+  const members = query.data?.members ?? emptyTodos.members;
+  const paired = query.data?.paired ?? false;
+
+  const todos = useMemo(() => {
+    const rows = query.data?.rows ?? [];
+    const memberMap = query.data?.members ?? emptyTodos.members;
+    return rows.map((row) => mapTodo(row, memberMap));
+  }, [query.data]);
   const memberList = useMemo(() => {
     const list = [...members.values()];
     if (!userId) return list;
@@ -56,52 +79,20 @@ export function TodosProvider({ children }: { children: ReactNode }) {
     });
   }, [members, userId]);
 
-  const applyLoaded = useCallback(
-    (next: { rows: TodoRow[]; members: Map<string, TodoMember>; paired: boolean }) => {
-      setRows(next.rows);
-      setMembers(next.members);
-      setPaired(next.paired);
-      setError(null);
+  const write = useCallback(
+    (updater: (current: TodoQueryData) => TodoQueryData) => {
+      if (!userId) return;
+      queryClient.setQueryData<TodoQueryData>(queryKeys.todos(userId), (current) =>
+        updater(current ?? emptyTodos),
+      );
     },
-    [],
+    [queryClient, userId],
   );
 
   const reload = useCallback(async () => {
-    if (!userId) {
-      setRows([]);
-      setMembers(new Map());
-      setPaired(false);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    try {
-      applyLoaded(await fetchTodoState(userId));
-    } catch {
-      setError('할 일을 불러오지 못했어요');
-    } finally {
-      setLoading(false);
-    }
-  }, [applyLoaded, userId]);
-
-  useEffect(() => {
     if (!userId) return;
-    let cancelled = false;
-    void fetchTodoState(userId)
-      .then((next) => {
-        if (cancelled) return;
-        applyLoaded(next);
-      })
-      .catch(() => {
-        if (!cancelled) setError('할 일을 불러오지 못했어요');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [applyLoaded, userId]);
+    await query.refetch();
+  }, [query, userId]);
 
   const resolveAssignee = useCallback(
     (assigneeId: string | null) => {
@@ -127,9 +118,12 @@ export function TodosProvider({ children }: { children: ReactNode }) {
         .select(TODO_COLUMNS)
         .single();
       if (insertError || !data) throw insertError ?? new Error('insert failed');
-      setRows((prev) => sortTodoRows([data as TodoRow, ...prev]));
+      write((current) => ({
+        ...current,
+        rows: sortTodoRows([data as TodoRow, ...current.rows]),
+      }));
     },
-    [resolveAssignee, userId],
+    [resolveAssignee, userId, write],
   );
 
   const updateTodo = useCallback(
@@ -145,22 +139,30 @@ export function TodosProvider({ children }: { children: ReactNode }) {
         .select(TODO_COLUMNS)
         .single();
       if (updateError || !data) throw updateError ?? new Error('update failed');
-      setRows((prev) => sortTodoRows(prev.map((row) => (row.id === id ? (data as TodoRow) : row))));
+      write((current) => ({
+        ...current,
+        rows: sortTodoRows(current.rows.map((row) => (row.id === id ? (data as TodoRow) : row))),
+      }));
     },
-    [resolveAssignee],
+    [resolveAssignee, write],
   );
 
   const toggleTodo = useCallback(
     async (id: string) => {
-      const current = rows.find((row) => row.id === id);
-      if (!current) return;
-      const done = !current.done;
+      if (!userId) return;
+      const current = queryClient.getQueryData<TodoQueryData>(queryKeys.todos(userId));
+      const row = current?.rows.find((item) => item.id === id);
+      if (!row) return;
+
+      const done = !row.done;
       const completedAt = done ? todayStamp() : null;
-      setRows((prev) =>
-        sortTodoRows(
-          prev.map((row) => (row.id === id ? { ...row, done, completed_at: completedAt } : row)),
+      const previous = current;
+      write((state) => ({
+        ...state,
+        rows: sortTodoRows(
+          state.rows.map((item) => (item.id === id ? { ...item, done, completed_at: completedAt } : item)),
         ),
-      );
+      }));
 
       const { data, error: updateError } = await supabase
         .from('todos')
@@ -169,27 +171,43 @@ export function TodosProvider({ children }: { children: ReactNode }) {
         .select(TODO_COLUMNS)
         .single();
       if (updateError || !data) {
-        await reload();
+        if (previous) queryClient.setQueryData(queryKeys.todos(userId), previous);
+        else await reload();
         throw updateError ?? new Error('toggle failed');
       }
-      setRows((prev) => sortTodoRows(prev.map((row) => (row.id === id ? (data as TodoRow) : row))));
+      write((state) => ({
+        ...state,
+        rows: sortTodoRows(state.rows.map((item) => (item.id === id ? (data as TodoRow) : item))),
+      }));
     },
-    [reload, rows],
+    [queryClient, reload, userId, write],
   );
 
-  const removeTodo = useCallback(async (id: string) => {
-    const { error: deleteError } = await supabase.from('todos').delete().eq('id', id);
-    if (deleteError) throw deleteError;
-    setRows((prev) => prev.filter((row) => row.id !== id));
-  }, []);
+  const removeTodo = useCallback(
+    async (id: string) => {
+      const { error: deleteError } = await supabase.from('todos').delete().eq('id', id);
+      if (deleteError) throw deleteError;
+      write((current) => ({
+        ...current,
+        rows: current.rows.filter((row) => row.id !== id),
+      }));
+    },
+    [write],
+  );
 
-  const removeTodos = useCallback(async (ids: string[]) => {
-    if (ids.length === 0) return;
-    const { error: deleteError } = await supabase.from('todos').delete().in('id', ids);
-    if (deleteError) throw deleteError;
-    const drop = new Set(ids);
-    setRows((prev) => prev.filter((row) => !drop.has(row.id)));
-  }, []);
+  const removeTodos = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const { error: deleteError } = await supabase.from('todos').delete().in('id', ids);
+      if (deleteError) throw deleteError;
+      const drop = new Set(ids);
+      write((current) => ({
+        ...current,
+        rows: current.rows.filter((row) => !drop.has(row.id)),
+      }));
+    },
+    [write],
+  );
 
   const value = useMemo(
     () => ({
@@ -197,8 +215,8 @@ export function TodosProvider({ children }: { children: ReactNode }) {
       members: memberList,
       paired,
       userId,
-      loading,
-      error,
+      loading: Boolean(userId) && query.isLoading,
+      error: query.isError ? '할 일을 불러오지 못했어요' : null,
       reload,
       addTodo,
       updateTodo,
@@ -208,10 +226,10 @@ export function TodosProvider({ children }: { children: ReactNode }) {
     }),
     [
       addTodo,
-      error,
-      loading,
       memberList,
       paired,
+      query.isError,
+      query.isLoading,
       reload,
       removeTodo,
       removeTodos,

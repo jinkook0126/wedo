@@ -17,13 +17,17 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { useAuth } from '@/components/auth/AuthProvider';
 import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { CoverCropModal } from '@/components/home/CoverCropModal';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, radius, shadow, spacing } from '@/constants/theme';
+import { useProfile } from '@/hooks/useProfile';
 import { signedCoverUrl, uploadCover } from '@/lib/cover';
+import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
 const PARTNER_COLOR = '#C4A882';
@@ -98,13 +102,12 @@ function formatDotDate(date: Date) {
   return `${date.getFullYear()}.${month}.${day}`;
 }
 
-type ProfileRow = {
-  nickname: string;
-  theme: string;
-  birthday: string | null;
-  avatar_path: string | null;
-  cover_path: string | null;
-  invite_code: string;
+type ProfilePatch = {
+  nickname?: string;
+  theme?: string;
+  birthday?: string | null;
+  avatar_path?: string | null;
+  cover_path?: string | null;
 };
 
 function textValue(record: Record<string, unknown>, keys: string[]) {
@@ -165,29 +168,45 @@ function checkColor(hex: string) {
 
 export default function MyPageScreen() {
   const { session, signOut } = useAuth();
+  const queryClient = useQueryClient();
+  const profileQuery = useProfile();
   const metadata = {
     ...(session?.user.identities?.[0]?.identity_data ?? {}),
     ...(session?.user.user_metadata ?? {}),
   };
   const email = session?.user.email ?? '';
   const signedInWith = providerLabel(session?.user);
-  const [photo, setPhoto] = useState<string | null>(() => accountPhoto(metadata) || null);
-  const [nickname, setNickname] = useState(() => accountName(metadata) || '나');
-  const [birthday, setBirthday] = useState<Date | null>(null);
+  const [photoOverride, setPhotoOverride] = useState<string | null | undefined>(undefined);
+  const [nicknameOverride, setNicknameOverride] = useState<string | null>(null);
+  const [birthdayOverride, setBirthdayOverride] = useState<Date | null | undefined>(undefined);
   const [since, setSince] = useState(() => new Date(2023, 7, 22));
   const [alarmOn, setAlarmOn] = useState(true);
-  const [theme, setTheme] = useState<ThemeId>('green');
+  const [themeOverride, setThemeOverride] = useState<ThemeId | null>(null);
   const [partnerName, setPartnerName] = useState<string | null>(null);
-  const [inviteCode, setInviteCode] = useState('');
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState(false);
   const [editor, setEditor] = useState<Editor>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
   const [coverMenu, setCoverMenu] = useState(false);
-  const [coverPath, setCoverPath] = useState<string | null>(null);
-  const [coverUri, setCoverUri] = useState<string | null>(null);
+  const [coverOverride, setCoverOverride] = useState<{ path: string | null; uri: string | null } | null>(
+    null,
+  );
   const [cropUri, setCropUri] = useState<string | null>(null);
+  const profile = profileQuery.data;
+  const nickname = nicknameOverride ?? (profile?.nickname || accountName(metadata) || '나');
+  const birthday =
+    birthdayOverride !== undefined
+      ? birthdayOverride
+      : profile?.birthday
+        ? parseDateKey(profile.birthday)
+        : null;
+  const theme = themeOverride ?? (profile && isThemeId(profile.theme) ? profile.theme : 'green');
+  const photo =
+    photoOverride !== undefined ? photoOverride : (profile?.photoUrl ?? accountPhoto(metadata) ?? null);
+  const inviteCode = profile?.inviteCode ?? '';
+  const coverPath = coverOverride ? coverOverride.path : (profile?.coverPath ?? null);
+  const coverUri = coverOverride ? coverOverride.uri : (profile?.coverUrl ?? null);
   const [coverSaving, setCoverSaving] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canConnect = normalizeCode(code).length > 0;
@@ -198,40 +217,13 @@ export default function MyPageScreen() {
     };
   }, []);
 
-  useEffect(() => {
-    const userId = session?.user.id;
-    if (!userId) return;
-    let cancelled = false;
-    void supabase
-      .from('profiles')
-      .select('nickname, theme, birthday, avatar_path, cover_path, invite_code')
-      .eq('user_id', userId)
-      .maybeSingle()
-      .then(async ({ data }) => {
-        if (cancelled || !data) return;
-        const profile = data as ProfileRow;
-        if (profile.invite_code) setInviteCode(profile.invite_code);
-        if (profile.nickname) setNickname(profile.nickname);
-        if (isThemeId(profile.theme)) setTheme(profile.theme);
-        const nextBirthday = profile.birthday ? parseDateKey(profile.birthday) : null;
-        if (nextBirthday) setBirthday(nextBirthday);
-        if (profile.cover_path) {
-          setCoverPath(profile.cover_path);
-          const coverUrl = await signedCoverUrl(profile.cover_path);
-          if (!cancelled && coverUrl) setCoverUri(coverUrl);
-        }
-        if (!profile.avatar_path) return;
-        const signed = await supabase.storage.from('avatars').createSignedUrl(profile.avatar_path, 60 * 60);
-        if (!cancelled && signed.data?.signedUrl) setPhoto(signed.data.signedUrl);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [session?.user.id]);
+  const refreshProfile = (userId: string) => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.profile(userId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.memos(userId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.todos(userId) });
+  };
 
-  const saveProfile = (
-    patch: Partial<Pick<ProfileRow, 'nickname' | 'theme' | 'birthday' | 'avatar_path' | 'cover_path'>>,
-  ) => {
+  const saveProfile = (patch: ProfilePatch) => {
     const userId = session?.user.id;
     if (!userId) return;
     void supabase
@@ -239,7 +231,11 @@ export default function MyPageScreen() {
       .update(patch)
       .eq('user_id', userId)
       .then(({ error }) => {
-        if (error) Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+        if (error) {
+          Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        refreshProfile(userId);
       });
   };
 
@@ -252,7 +248,7 @@ export default function MyPageScreen() {
   const applyPhoto = async (uri: string | undefined, mimeType?: string | null) => {
     const userId = session?.user.id;
     if (!uri || !userId) return;
-    setPhoto(uri);
+    setPhotoOverride(uri);
     try {
       const avatarPath = await uploadAvatar(userId, uri, mimeType ?? null);
       saveProfile({ avatar_path: avatarPath });
@@ -300,7 +296,7 @@ export default function MyPageScreen() {
   const choosePhoto = (action: 'library' | 'camera' | 'reset') => {
     setPhotoMenu(false);
     if (action === 'reset') {
-      setPhoto(null);
+      setPhotoOverride(null);
       saveProfile({ avatar_path: null });
       return;
     }
@@ -321,9 +317,9 @@ export default function MyPageScreen() {
       const { error } = await supabase.from('profiles').update({ cover_path: nextPath }).eq('user_id', userId);
       if (error) throw error;
       const nextUrl = (await signedCoverUrl(nextPath)) ?? uri;
-      setCoverPath(nextPath);
-      setCoverUri(nextUrl);
+      setCoverOverride({ path: nextPath, uri: nextUrl });
       setCropUri(null);
+      refreshProfile(userId);
     } catch {
       Alert.alert('대문 사진을 저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
     } finally {
@@ -335,15 +331,18 @@ export default function MyPageScreen() {
     setCoverMenu(false);
     if (action === 'reset') {
       const userId = session?.user.id;
-      setCoverPath(null);
-      setCoverUri(null);
+      setCoverOverride({ path: null, uri: null });
       if (!userId) return;
       void supabase
         .from('profiles')
         .update({ cover_path: null })
         .eq('user_id', userId)
         .then(({ error }) => {
-          if (error) Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+          if (error) {
+            Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+            return;
+          }
+          refreshProfile(userId);
         });
       return;
     }
@@ -357,7 +356,7 @@ export default function MyPageScreen() {
 
   const closeCrop = useCallback(() => {
     if (!coverSaving) setCropUri(null);
-  }, [coverSaving]);
+  }, [coverSaving, setCropUri]);
 
   const copyInvite = async () => {
     if (!inviteCode) return;
@@ -445,7 +444,7 @@ export default function MyPageScreen() {
           <ThemeRow
             value={theme}
             onChange={(next) => {
-              setTheme(next);
+              setThemeOverride(next);
               saveProfile({ theme: next });
             }}
           />
@@ -454,7 +453,7 @@ export default function MyPageScreen() {
         <Group label="설정">
           <Row
             label="대문 사진"
-            value={coverPath ? '변경' : '추가'}
+            value="변경"
             onPress={() => setCoverMenu(true)}
           />
           <SwitchRow label="알림" value={alarmOn} onValueChange={setAlarmOn} />
@@ -504,7 +503,7 @@ export default function MyPageScreen() {
             initial={nickname}
             onClose={() => setEditor(null)}
             onSave={(value) => {
-              setNickname(value);
+              setNicknameOverride(value);
               saveProfile({ nickname: value });
               setEditor(null);
             }}
@@ -516,7 +515,7 @@ export default function MyPageScreen() {
             initial={birthday ?? new Date(2000, 0, 1)}
             onClose={() => setEditor(null)}
             onSave={(value) => {
-              setBirthday(value);
+              setBirthdayOverride(value);
               saveProfile({ birthday: dateOnly(value) });
               setEditor(null);
             }}

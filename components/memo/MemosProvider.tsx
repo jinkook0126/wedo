@@ -1,14 +1,21 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 
 import { useAuth } from '@/components/auth/AuthProvider';
 import type { Memo } from '@/constants/memo-data';
 import { fetchMemoRows, mapMemo, MEMO_COLUMNS, sortMemoRows, type MemoRow } from '@/lib/memo';
+import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
 export type MemoInput = {
   title: string;
   body: string;
   favorite?: boolean;
+};
+
+type MemoQueryData = {
+  rows: MemoRow[];
+  nicknames: Map<string, string>;
 };
 
 type MemosContextValue = {
@@ -27,54 +34,35 @@ const MemosContext = createContext<MemosContextValue | null>(null);
 export function MemosProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
-  const [rows, setRows] = useState<MemoRow[]>([]);
-  const [nicknames, setNicknames] = useState<Map<string, string>>(new Map());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const queryKey = queryKeys.memos(userId ?? '');
 
-  const memos = useMemo(() => rows.map((row) => mapMemo(row, nicknames)), [nicknames, rows]);
+  const query = useQuery({
+    queryKey,
+    queryFn: () => fetchMemoRows(userId!),
+    enabled: Boolean(userId),
+  });
 
-  const applyLoaded = useCallback((next: { rows: MemoRow[]; nicknames: Map<string, string> }) => {
-    setRows(next.rows);
-    setNicknames(next.nicknames);
-    setError(null);
-  }, []);
+  const memos = useMemo(() => {
+    const rows = query.data?.rows ?? [];
+    const nicknames = query.data?.nicknames ?? new Map<string, string>();
+    return rows.map((row) => mapMemo(row, nicknames));
+  }, [query.data]);
+
+  const write = useCallback(
+    (updater: (current: MemoQueryData) => MemoQueryData) => {
+      if (!userId) return;
+      queryClient.setQueryData<MemoQueryData>(queryKeys.memos(userId), (current) =>
+        updater(current ?? { rows: [], nicknames: new Map() }),
+      );
+    },
+    [queryClient, userId],
+  );
 
   const reload = useCallback(async () => {
-    if (!userId) {
-      setRows([]);
-      setNicknames(new Map());
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    try {
-      applyLoaded(await fetchMemoRows(userId));
-    } catch {
-      setError('메모를 불러오지 못했어요');
-    } finally {
-      setLoading(false);
-    }
-  }, [applyLoaded, userId]);
-
-  useEffect(() => {
     if (!userId) return;
-    let cancelled = false;
-    void fetchMemoRows(userId)
-      .then((next) => {
-        if (cancelled) return;
-        applyLoaded(next);
-      })
-      .catch(() => {
-        if (!cancelled) setError('메모를 불러오지 못했어요');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [applyLoaded, userId]);
+    await query.refetch();
+  }, [query, userId]);
 
   const addMemo = useCallback(
     async (memo: MemoInput) => {
@@ -90,64 +78,88 @@ export function MemosProvider({ children }: { children: ReactNode }) {
         .select(MEMO_COLUMNS)
         .single();
       if (insertError || !data) throw insertError ?? new Error('insert failed');
-      if (!nicknames.has(userId)) {
+
+      let nextNicknames = queryClient.getQueryData<MemoQueryData>(queryKeys.memos(userId))?.nicknames;
+      if (!nextNicknames?.has(userId)) {
         const { data: profile } = await supabase
           .from('profiles')
           .select('nickname')
           .eq('user_id', userId)
           .maybeSingle();
         if (profile?.nickname) {
-          setNicknames((prev) => new Map(prev).set(userId, profile.nickname));
+          nextNicknames = new Map(nextNicknames).set(userId, profile.nickname);
         }
       }
-      setRows((prev) => sortMemoRows([data as MemoRow, ...prev]));
+
+      write((current) => ({
+        rows: sortMemoRows([data as MemoRow, ...current.rows]),
+        nicknames: nextNicknames ?? current.nicknames,
+      }));
       return (data as MemoRow).id;
     },
-    [nicknames, userId],
+    [queryClient, userId, write],
   );
 
-  const updateMemo = useCallback(async (id: string, patch: Partial<MemoInput>) => {
-    const next: { title?: string; body?: string; pinned?: boolean } = {};
-    if (patch.title != null) next.title = patch.title;
-    if (patch.body != null) next.body = patch.body;
-    if (patch.favorite != null) next.pinned = patch.favorite;
+  const updateMemo = useCallback(
+    async (id: string, patch: Partial<MemoInput>) => {
+      const next: { title?: string; body?: string; pinned?: boolean } = {};
+      if (patch.title != null) next.title = patch.title;
+      if (patch.body != null) next.body = patch.body;
+      if (patch.favorite != null) next.pinned = patch.favorite;
 
-    const { data, error: updateError } = await supabase
-      .from('memos')
-      .update(next)
-      .eq('id', id)
-      .select(MEMO_COLUMNS)
-      .single();
-    if (updateError || !data) throw updateError ?? new Error('update failed');
-    setRows((prev) => sortMemoRows(prev.map((row) => (row.id === id ? (data as MemoRow) : row))));
-  }, []);
+      const { data, error: updateError } = await supabase
+        .from('memos')
+        .update(next)
+        .eq('id', id)
+        .select(MEMO_COLUMNS)
+        .single();
+      if (updateError || !data) throw updateError ?? new Error('update failed');
+      write((current) => ({
+        ...current,
+        rows: sortMemoRows(current.rows.map((row) => (row.id === id ? (data as MemoRow) : row))),
+      }));
+    },
+    [write],
+  );
 
-  const removeMemo = useCallback(async (id: string) => {
-    const { error: deleteError } = await supabase.from('memos').delete().eq('id', id);
-    if (deleteError) throw deleteError;
-    setRows((prev) => prev.filter((row) => row.id !== id));
-  }, []);
+  const removeMemo = useCallback(
+    async (id: string) => {
+      const { error: deleteError } = await supabase.from('memos').delete().eq('id', id);
+      if (deleteError) throw deleteError;
+      write((current) => ({
+        ...current,
+        rows: current.rows.filter((row) => row.id !== id),
+      }));
+    },
+    [write],
+  );
 
-  const removeMemos = useCallback(async (ids: string[]) => {
-    if (ids.length === 0) return;
-    const { error: deleteError } = await supabase.from('memos').delete().in('id', ids);
-    if (deleteError) throw deleteError;
-    const drop = new Set(ids);
-    setRows((prev) => prev.filter((row) => !drop.has(row.id)));
-  }, []);
+  const removeMemos = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const { error: deleteError } = await supabase.from('memos').delete().in('id', ids);
+      if (deleteError) throw deleteError;
+      const drop = new Set(ids);
+      write((current) => ({
+        ...current,
+        rows: current.rows.filter((row) => !drop.has(row.id)),
+      }));
+    },
+    [write],
+  );
 
   const value = useMemo(
     () => ({
       memos,
-      loading,
-      error,
+      loading: Boolean(userId) && query.isLoading,
+      error: query.isError ? '메모를 불러오지 못했어요' : null,
       reload,
       addMemo,
       updateMemo,
       removeMemo,
       removeMemos,
     }),
-    [addMemo, error, loading, memos, reload, removeMemo, removeMemos, updateMemo],
+    [addMemo, memos, query.isError, query.isLoading, reload, removeMemo, removeMemos, updateMemo, userId],
   );
 
   return <MemosContext.Provider value={value}>{children}</MemosContext.Provider>;

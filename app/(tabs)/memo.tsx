@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +19,9 @@ import { MemoTabs } from '@/components/memo/MemoTabs';
 import { useMemos } from '@/components/memo/MemosProvider';
 import { SharedTodos } from '@/components/memo/SharedTodos';
 import { useTodos } from '@/components/memo/TodosProvider';
+import { useAuth } from '@/components/auth/AuthProvider';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { queryKeys } from '@/lib/query-keys';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
 import { type BucketItem, type Memo } from '@/constants/memo-data';
@@ -57,7 +60,6 @@ export default function MemoScreen() {
     memos,
     loading: memoLoading,
     error: memoLoadError,
-    reload: reloadMemos,
     updateMemo,
     removeMemo,
     removeMemos,
@@ -66,7 +68,6 @@ export default function MemoScreen() {
     items: bucketItems,
     loading: bucketLoading,
     error: bucketLoadError,
-    reload: reloadBuckets,
     addItem,
     updateItem,
     toggleItem,
@@ -81,13 +82,15 @@ export default function MemoScreen() {
     userId: todoUserId,
     loading: todoLoading,
     error: todoLoadError,
-    reload: reloadTodos,
     addTodo: persistTodo,
     updateTodo,
     toggleTodo,
     removeTodo,
     removeTodos,
   } = useTodos();
+  const { session } = useAuth();
+  const userId = session?.user.id ?? '';
+  useRefreshOnFocus([queryKeys.memos(userId), queryKeys.buckets(userId), queryKeys.todos(userId)]);
   const { measureHost, setOverlay } = useOverlayHost();
   const [tab, setTab] = useState<TabValue>('bucket');
   const [openSheet, setOpenSheet] = useState<Exclude<TabValue, 'memo'> | null>(null);
@@ -101,14 +104,6 @@ export default function MemoScreen() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const closeSheet = () => setOpenSheet(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      void reloadBuckets();
-      void reloadMemos();
-      void reloadTodos();
-    }, [reloadBuckets, reloadMemos, reloadTodos]),
-  );
 
   useEffect(() => {
     return () => {
