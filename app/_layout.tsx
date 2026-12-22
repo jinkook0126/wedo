@@ -99,6 +99,7 @@ function RootNavigator() {
           headerShown: false,
           presentation: 'fullScreenModal',
           animation: 'fade',
+          gestureEnabled: false,
           contentStyle: { backgroundColor: '#000000' },
         }}
       />

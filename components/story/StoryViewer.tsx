@@ -1,16 +1,24 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   Easing,
+  Extrapolation,
+  interpolate,
+  interpolateColor,
   type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import {
+  Carousel,
+  type CarouselItemAnimation,
+  type CarouselRef,
+} from 'react-native-reanimated-carousel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
@@ -22,29 +30,41 @@ import { useStories } from './StoriesProvider';
 const DURATION = 5000;
 const HOLD_MS = 180;
 const DISMISS_Y = 90;
+const CUBE_MS = 360;
 
 export function StoryViewer({ tagId }: { tagId: string }) {
   const { posts, tags } = useStories();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const tag = tags.find((item) => item.id === tagId);
   const photos = useMemo(() => highlightPhotos(posts, tagId), [posts, tagId]);
   const [index, setIndex] = useState(0);
   const progress = useSharedValue(0);
   const paused = useRef(false);
   const holding = useRef(false);
+  const swiped = useRef(false);
+  const indexRef = useRef(0);
+  const photosLengthRef = useRef(photos.length);
+  const carouselRef = useRef<CarouselRef>(null);
 
   const close = useCallback(() => {
     cancelAnimation(progress);
     if (router.canGoBack()) router.back();
   }, [progress]);
 
+  const pause = useCallback(() => {
+    paused.current = true;
+    cancelAnimation(progress);
+  }, [progress]);
+
   const advance = useCallback(() => {
-    if (index + 1 >= photos.length) {
+    if (indexRef.current + 1 >= photosLengthRef.current) {
       close();
       return;
     }
-    setIndex(index + 1);
-  }, [close, index, photos.length]);
+    pause();
+    carouselRef.current?.next();
+  }, [close, pause]);
 
   const playFrom = useCallback(
     (from: number) => {
@@ -65,23 +85,61 @@ export function StoryViewer({ tagId }: { tagId: string }) {
     [advance, progress],
   );
 
-  const retreat = useCallback(() => {
-    if (index === 0) {
-      playFrom(0);
-      return;
-    }
-    setIndex(index - 1);
-  }, [index, playFrom]);
-
-  const pause = useCallback(() => {
-    paused.current = true;
-    cancelAnimation(progress);
-  }, [progress]);
-
   const resume = useCallback(() => {
     if (!paused.current) return;
     playFrom(progress.value);
   }, [playFrom, progress]);
+
+  const retreat = useCallback(() => {
+    if (indexRef.current === 0) {
+      playFrom(0);
+      return;
+    }
+    pause();
+    carouselRef.current?.prev();
+  }, [pause, playFrom]);
+
+  const handleTap = useCallback(
+    (x: number) => {
+      if (holding.current || swiped.current) return;
+      if (x < width / 3) retreat();
+      else advance();
+    },
+    [advance, retreat, width],
+  );
+
+  const onScrollStart = useCallback(() => {
+    swiped.current = true;
+    pause();
+  }, [pause]);
+
+  const onHoldStart = useCallback(() => {
+    holding.current = true;
+    pause();
+  }, [pause]);
+
+  const onHoldEnd = useCallback(() => {
+    if (!holding.current) return;
+    holding.current = false;
+    resume();
+  }, [resume]);
+
+  const onSnapToItem = useCallback(
+    (next: number) => {
+      swiped.current = false;
+      if (next === indexRef.current) {
+        resume();
+        return;
+      }
+      setIndex(next);
+    },
+    [resume],
+  );
+
+  useEffect(() => {
+    indexRef.current = index;
+    photosLengthRef.current = photos.length;
+  }, [index, photos.length]);
 
   useEffect(() => {
     if (tag && photos.length > 0) return;
@@ -93,6 +151,27 @@ export function StoryViewer({ tagId }: { tagId: string }) {
     playFrom(0);
     return () => cancelAnimation(progress);
   }, [index, photos.length, playFrom, progress]);
+
+  const itemAnimation = useCallback<CarouselItemAnimation>(
+    (value) => {
+      'worklet';
+      const zIndex = interpolate(value, [-1, 0, 1], [-1000, 0, -1000]);
+      const translateX = interpolate(value, [-1, 0, 1], [-width, 0, width], Extrapolation.CLAMP);
+      const scale = interpolate(value, [-1, 0, 1], [0.49, 1, 0.49], Extrapolation.CLAMP);
+      const perspective = interpolate(
+        value,
+        [-1, 0, 1],
+        [width * 0.89, width * 1.5, width * 0.89],
+        Extrapolation.CLAMP,
+      );
+      const rotateY = `${interpolate(value, [-1, 0, 1], [-90, 0, 90], Extrapolation.CLAMP)}deg`;
+      return {
+        zIndex,
+        transform: [{ scale }, { translateX }, { perspective }, { rotateY }],
+      };
+    },
+    [width],
+  );
 
   const dismiss = usePanGesture({
     activeOffsetY: 16,
@@ -115,37 +194,48 @@ export function StoryViewer({ tagId }: { tagId: string }) {
     },
   });
 
+  const renderItem = useCallback(
+    ({ item, index: photoIndex, relativeProgress }: { item: string; index: number; relativeProgress: SharedValue<number> }) => (
+      <Pressable
+        style={styles.page}
+        delayLongPress={HOLD_MS}
+        onLongPress={onHoldStart}
+        onPressOut={onHoldEnd}
+        onPress={(event) => handleTap(event.nativeEvent.locationX)}
+        accessibilityRole="button"
+        accessibilityLabel={`${tag?.label ?? ''} 사진 ${photoIndex + 1}`}>
+        <CubePhoto
+          uri={item}
+          label={`${tag?.label ?? ''} 사진 ${photoIndex + 1}`}
+          relativeProgress={relativeProgress}
+        />
+      </Pressable>
+    ),
+    [handleTap, onHoldEnd, onHoldStart, tag?.label],
+  );
+
   if (!tag || photos.length === 0) return <View style={styles.screen} />;
-
-  const photo = photos[index] ?? photos[0];
-
-  const onHoldStart = () => {
-    holding.current = true;
-    pause();
-  };
-
-  const onHoldEnd = () => {
-    if (!holding.current) return;
-    holding.current = false;
-    resume();
-  };
-
-  const onTap = (direction: 'prev' | 'next') => {
-    if (holding.current) return;
-    if (direction === 'prev') retreat();
-    else advance();
-  };
 
   return (
     <GestureDetector gesture={dismiss}>
       <View style={styles.screen}>
         <StatusBar style="light" />
-        <Image
-          source={{ uri: photo }}
-          resizeMode="cover"
-          accessibilityIgnoresInvertColors
-          accessibilityLabel={`${tag.label} 사진 ${index + 1}`}
-          style={styles.photo}
+        <Carousel
+          ref={carouselRef}
+          data={photos}
+          loop={false}
+          style={{ width, height }}
+          itemSize={width}
+          renderWindowSize={3}
+          animation={{ type: 'timing', duration: CUBE_MS, easing: Easing.out(Easing.cubic) }}
+          itemAnimation={itemAnimation}
+          onScrollStart={onScrollStart}
+          onSnapToItem={onSnapToItem}
+          onConfigurePanGesture={(gesture) => {
+            gesture.activeOffsetX([-16, 16]);
+            gesture.failOffsetY([-24, 24]);
+          }}
+          renderItem={renderItem}
         />
         <View style={[styles.chrome, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
           <View style={styles.bars}>
@@ -172,28 +262,39 @@ export function StoryViewer({ tagId }: { tagId: string }) {
             </Pressable>
           </View>
         </View>
-        <View style={styles.taps}>
-          <Pressable
-            style={styles.tapPrev}
-            delayLongPress={HOLD_MS}
-            onLongPress={onHoldStart}
-            onPressOut={onHoldEnd}
-            onPress={() => onTap('prev')}
-            accessibilityRole="button"
-            accessibilityLabel="이전 사진"
-          />
-          <Pressable
-            style={styles.tapNext}
-            delayLongPress={HOLD_MS}
-            onLongPress={onHoldStart}
-            onPressOut={onHoldEnd}
-            onPress={() => onTap('next')}
-            accessibilityRole="button"
-            accessibilityLabel="다음 사진"
-          />
-        </View>
       </View>
     </GestureDetector>
+  );
+}
+
+function CubePhoto({
+  uri,
+  label,
+  relativeProgress,
+}: {
+  uri: string;
+  label: string;
+  relativeProgress: SharedValue<number>;
+}) {
+  const maskStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      relativeProgress.value,
+      [-1, 0, 1],
+      ['#000000dd', 'transparent', '#000000dd'],
+    ),
+  }));
+
+  return (
+    <View style={styles.page}>
+      <Image
+        source={{ uri }}
+        resizeMode="cover"
+        accessibilityIgnoresInvertColors
+        accessibilityLabel={label}
+        style={styles.photo}
+      />
+      <Animated.View pointerEvents="none" style={[styles.shade, maskStyle]} />
+    </View>
   );
 }
 
@@ -221,11 +322,23 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  page: {
+    flex: 1,
+    backgroundColor: '#000000',
   },
   photo: {
     ...StyleSheet.absoluteFill,
   },
+  shade: {
+    ...StyleSheet.absoluteFill,
+  },
   chrome: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     paddingHorizontal: 10,
     paddingBottom: 16,
     gap: 10,
@@ -272,16 +385,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.55,
-  },
-  taps: {
-    ...StyleSheet.absoluteFill,
-    flexDirection: 'row',
-    zIndex: 1,
-  },
-  tapPrev: {
-    flex: 1,
-  },
-  tapNext: {
-    flex: 2,
   },
 });
