@@ -2,18 +2,24 @@ import { router } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useStories } from '@/components/story/StoriesProvider';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Pill } from '@/components/ui/Pill';
 import { eventRepeatLabel, type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
 import type { StoryPost } from '@/constants/story-data';
 import { palette, radius, shadow, toneColors, typography } from '@/constants/theme';
+import type { BirthdayMark } from '@/lib/birthday';
 import { formatKoreanDate, formatKoreanTime, formatMonthDay, fromDateKey, toDateKey } from '@/lib/date';
 
 type Props = {
   date: Date;
   day?: CalendarDay;
+  holidayName?: string;
+  birthdays?: BirthdayMark[];
   filtered?: boolean;
   onPressEvent: (event: CalendarEvent) => void;
 };
+
+const EMPTY_BIRTHDAYS: BirthdayMark[] = [];
 
 function storiesFor(events: CalendarEvent[], posts: StoryPost[]) {
   const linked: StoryPost[] = [];
@@ -28,7 +34,14 @@ function storiesFor(events: CalendarEvent[], posts: StoryPost[]) {
   return linked;
 }
 
-export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props) {
+export function DaySchedule({
+  date,
+  day,
+  holidayName,
+  birthdays = EMPTY_BIRTHDAYS,
+  filtered = false,
+  onPressEvent,
+}: Props) {
   const { posts } = useStories();
   const events = day?.events ?? [];
   const dated = posts.find((post) => post.date === toDateKey(date));
@@ -38,9 +51,30 @@ export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props
 
   return (
     <View style={styles.section}>
-      <View style={styles.heading}>
-        <Text style={typography.heading}>{formatKoreanDate(date)}</Text>
-        {events.length > 0 && <Pill label={`일정 ${events.length}개`} tone="accent" />}
+      <View style={styles.headingBlock}>
+        <View style={styles.heading}>
+          <Text style={typography.heading}>{formatKoreanDate(date)}</Text>
+          {events.length > 0 && <Pill label={`일정 ${events.length}개`} tone="accent" />}
+        </View>
+        {birthdays.map((mark) => (
+          <View
+            key={mark.userId}
+            accessible
+            accessibilityRole="text"
+            accessibilityLabel={mark.label}
+            style={styles.birthdayRow}>
+            <AppIcon name="cake" color={mark.color} size={14} />
+            <Text style={[styles.birthdayName, { color: mark.color }]}>{mark.label}</Text>
+          </View>
+        ))}
+        {holidayName ? (
+          <Text
+            accessibilityRole="text"
+            accessibilityLabel={`공휴일, ${holidayName}`}
+            style={styles.holidayName}>
+            {holidayName}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.card}>
@@ -59,7 +93,11 @@ export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props
             onPress={() => onPressEvent(event)}
             accessibilityRole="button"
             accessibilityLabel={`${event.title} 수정`}
-            style={({ pressed }) => [styles.row, index > 0 && styles.divider, pressed && styles.pressed]}>
+            style={({ pressed }) => [
+              styles.row,
+              index > 0 && styles.divider,
+              pressed && styles.pressed,
+            ]}>
             <View style={[styles.bar, { backgroundColor: toneColors[event.tone].fg }]} />
             <View style={styles.details}>
               <Text style={typography.body}>{event.title}</Text>
@@ -78,7 +116,11 @@ export function DaySchedule({ date, day, filtered = false, onPressEvent }: Props
             }
             accessibilityRole="link"
             accessibilityLabel="이날의 스토리"
-            style={({ pressed }) => [styles.photoBlock, events.length > 0 && styles.divider, pressed && styles.pressed]}>
+            style={({ pressed }) => [
+              styles.photoBlock,
+              events.length > 0 && styles.divider,
+              pressed && styles.pressed,
+            ]}>
             <Text style={styles.photoLabel}>이날의 스토리</Text>
             <Image source={{ uri: cover }} style={styles.photo} accessibilityIgnoresInvertColors />
           </Pressable>
@@ -109,6 +151,9 @@ const styles = StyleSheet.create({
   section: {
     gap: 13,
   },
+  headingBlock: {
+    gap: 4,
+  },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -121,6 +166,20 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: palette.surface,
     boxShadow: shadow.card,
+  },
+  birthdayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  birthdayName: {
+    ...typography.caption,
+    fontWeight: '700',
+  },
+  holidayName: {
+    ...typography.caption,
+    color: palette.accent,
+    fontWeight: '700',
   },
   empty: {
     alignItems: 'center',

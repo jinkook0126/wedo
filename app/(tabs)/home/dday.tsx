@@ -9,8 +9,12 @@ import { DdayEditSheet } from '@/components/dday/DdayEditSheet';
 import { useDays } from '@/components/home/DaysProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import type { UpcomingDay } from '@/constants/sample-data';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { palette, shadow, spacing, toneColors } from '@/constants/theme';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { daysBetween, nextOccurrence } from '@/lib/date';
+import { activePinnedDay } from '@/lib/dday';
+import { queryKeys } from '@/lib/query-keys';
 
 type Tab = 'upcoming' | 'past';
 type Day = UpcomingDay & { daysLeft: number };
@@ -39,8 +43,15 @@ function daysFor(days: UpcomingDay[], tab: Tab, today: Date): Day[] {
   return withCount.filter((day) => !day.repeatsYearly && day.daysLeft < 0).sort((a, b) => b.daysLeft - a.daysLeft);
 }
 
+function ddayError() {
+  Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
+}
+
 export default function DdayScreen() {
   const { days, removeDay, pinDay, unpinDay } = useDays();
+  const { session } = useAuth();
+  const userId = session?.user.id ?? '';
+  useRefreshOnFocus([queryKeys.ddays(userId)]);
   const [tab, setTab] = useState<Tab>('upcoming');
   const [editingId, setEditingId] = useState<string | null>(null);
   const visible = daysFor(days, tab, new Date());
@@ -48,24 +59,28 @@ export default function DdayScreen() {
 
   const requestPin = (day: Day) => {
     if (day.pinned) {
-      unpinDay(day.id);
+      void unpinDay(day.id).catch(ddayError);
       return;
     }
 
-    const current = days.find((item) => item.pinned);
+    const current = activePinnedDay(days);
     if (!current) {
-      pinDay(day.id);
+      void pinDay(day.id).catch(ddayError);
       return;
     }
 
     Alert.alert(
-      '고정을 바꿀까요?',
-      `지금은 "${current.title}"이 고정되어 있어요.\n바꿀 날: ${day.title}`,
+      '대표를 바꿀까요?',
+      `지금은 "${current.title}"이 대표로 되어 있어요.\n바꿀 날: ${day.title}`,
       [
         { text: '취소', style: 'cancel' },
-        { text: '바꾸기', onPress: () => pinDay(day.id) },
+        { text: '바꾸기', onPress: () => void pinDay(day.id).catch(ddayError) },
       ],
     );
+  };
+
+  const deleteDay = (id: string) => {
+    void removeDay(id).catch(ddayError);
   };
 
   return (
@@ -112,7 +127,7 @@ export default function DdayScreen() {
                   day={day}
                   plain
                   onPress={() => setEditingId(day.id)}
-                  onDelete={removeDay}
+                  onDelete={deleteDay}
                 />
               ))}
             </View>
@@ -123,7 +138,7 @@ export default function DdayScreen() {
               key={day.id}
               day={day}
               onPress={() => setEditingId(day.id)}
-              onDelete={removeDay}
+              onDelete={deleteDay}
               onPin={requestPin}
             />
           ))
@@ -162,7 +177,7 @@ function DdayRow({
     ? { fg: palette.muted, bg: palette.track }
     : toneColors[day.tone];
   const countdown = formatCountdown(day.daysLeft);
-  const label = `${day.date.getFullYear()}년 ${day.date.getMonth() + 1}월 ${day.date.getDate()}일, ${day.title}, ${countdown}${day.pinned ? ', 고정됨' : ''}`;
+  const label = `${day.date.getFullYear()}년 ${day.date.getMonth() + 1}월 ${day.date.getDate()}일, ${day.title}, ${countdown}${day.pinned ? ', 대표' : ''}`;
 
   return (
     <Swipeable
@@ -186,12 +201,12 @@ function DdayRow({
         accessibilityLabel={label}
         accessibilityHint={
           onPin
-            ? '누르면 수정하고, 길게 누르면 고정하고, 왼쪽으로 밀면 삭제합니다'
+            ? '누르면 수정하고, 길게 누르면 대표로 표시하고, 왼쪽으로 밀면 삭제합니다'
             : '누르면 수정하고, 왼쪽으로 밀면 삭제합니다'
         }
         accessibilityActions={[
           { name: 'delete', label: '삭제' },
-          ...(onPin ? [{ name: 'pin', label: day.pinned ? '고정 해제' : '고정' }] : []),
+          ...(onPin ? [{ name: 'pin', label: day.pinned ? '대표 해제' : '대표로 표시' }] : []),
         ]}
         onAccessibilityAction={(event) => {
           if (event.nativeEvent.actionName === 'delete') onDelete(day.id);

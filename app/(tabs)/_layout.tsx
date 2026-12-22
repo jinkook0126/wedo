@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
+import { CalendarEventsProvider } from '@/components/calendar/CalendarEventsProvider';
 import { DaysProvider } from '@/components/home/DaysProvider';
 import { AppIcon, type AppIconName } from '@/components/ui/AppIcon';
 import { palette } from '@/constants/theme';
@@ -20,6 +21,7 @@ const TABS: { name: string; label: string; icon: AppIconName }[] = [
 export default function TabLayout() {
   return (
     <DaysProvider>
+      <CalendarEventsProvider>
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -45,6 +47,7 @@ export default function TabLayout() {
           />
         ))}
       </Tabs>
+      </CalendarEventsProvider>
     </DaysProvider>
   );
 }

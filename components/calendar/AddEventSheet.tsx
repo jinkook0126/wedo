@@ -14,9 +14,9 @@ import {
 
 import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { useDays } from '@/components/home/DaysProvider';
+import { useTodos } from '@/components/memo/TodosProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet } from '@/components/ui/FormSheet';
-import { MEMBERS } from '@/constants/memo-data';
 import {
   eventAlarmLabel,
   eventRepeatLabel,
@@ -25,8 +25,10 @@ import {
   type EventRepeat,
 } from '@/constants/sample-data';
 import { palette, radius, toneColors, type Tone } from '@/constants/theme';
+import { useProfile } from '@/hooks/useProfile';
 import { daysBetween, fromDateKey } from '@/lib/date';
-import { assigneeTone } from '@/lib/todo-due';
+import { activePinnedDay } from '@/lib/dday';
+import { assigneeTone, themeTone } from '@/lib/todo-due';
 
 export type NewEvent = {
   title: string;
@@ -71,7 +73,6 @@ function initialAlarm(event?: CalendarEvent | null): EventAlarm {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
-const ASSIGNEES = ['함께', ...MEMBERS] as const;
 const THEMES: Tone[] = ['accent', 'green', 'blue'];
 const TIMED_ALARMS: EventAlarm[] = ['none', 'at-time', '10-min', '30-min', '1-hour', '1-day'];
 const ALL_DAY_ALARMS: EventAlarm[] = ['none', 'same-day-9', 'day-before-9', 'week-before-9'];
@@ -84,13 +85,6 @@ function withDate(base: Date, date: Date) {
 
 function withTime(base: Date, time: Date) {
   return new Date(base.getFullYear(), base.getMonth(), base.getDate(), time.getHours(), time.getMinutes());
-}
-
-function countdownLabel(start: Date) {
-  const days = daysBetween(new Date(), start);
-  if (days === 0) return 'D-Day';
-  const count = Math.abs(days).toLocaleString('ko-KR');
-  return days > 0 ? `D-${count}` : `D+${count}`;
 }
 
 type Props = {
@@ -125,12 +119,20 @@ type MenuState = { kind: MenuKind; rowTop: number; rowHeight: number };
 function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onClose, onSave, onDelete }: SheetFormProps) {
   const { height } = useWindowDimensions();
   const { days } = useDays();
+  const { members, paired, userId } = useTodos();
+  const profile = useProfile();
   const sheetRef = useRef<ViewInstance>(null);
   const alarmRowRef = useRef<ViewInstance>(null);
   const repeatRowRef = useRef<ViewInstance>(null);
+  const self = members.find((member) => member.userId === userId);
+  const partner = members.find((member) => member.userId !== userId);
+  const selfName = self?.nickname.trim() || profile.data?.nickname.trim() || '';
+  const partnerName = partner?.nickname.trim() || '';
+  const showAssignees = paired && selfName.length > 0 && partnerName.length > 0;
+  const assigneeChoices = showAssignees ? [selfName, partnerName, '함께'] : [];
   const [title, setTitle] = useState(editing?.title ?? '');
   const [memo, setMemo] = useState(editing?.memo ?? '');
-  const [assignee, setAssignee] = useState(editing?.assignee ?? '함께');
+  const [assignee, setAssignee] = useState<string | null>(editing?.assignee ?? null);
   const [allDay, setAllDay] = useState(editing ? !editing.time : false);
   const [asDday, setAsDday] = useState(editing?.asDday ?? false);
   const [tone, setTone] = useState<Tone>(editing?.tone ?? 'accent');
@@ -143,6 +145,19 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const endBeforeStart = allDay ? daysBetween(start, end) < 0 : end < start;
   const canSave = title.trim().length > 0 && !endBeforeStart;
   const alarmChoices = allDay ? ALL_DAY_ALARMS : TIMED_ALARMS;
+  const resolvedAssignee = !showAssignees
+    ? selfName || assignee || '함께'
+    : assignee && assigneeChoices.includes(assignee)
+      ? assignee
+      : editing?.assignee && assigneeChoices.includes(editing.assignee)
+        ? editing.assignee
+        : '함께';
+
+  const personTone = (option: string) => {
+    if (option === '함께') return assigneeTone('함께');
+    const member = option === selfName ? self : option === partnerName ? partner : undefined;
+    return member ? themeTone(member.theme) : assigneeTone(option);
+  };
 
   const updateStart = (next: Date) =>
     setRange((prev) => ({
@@ -188,7 +203,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
     start,
     end,
     allDay,
-    assignee,
+    assignee: resolvedAssignee,
     asDday,
     tone,
     pinned,
@@ -202,9 +217,9 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const save = () => {
     if (!canSave) return;
     const next = payload();
-    const other = next.asDday && next.pinned ? days.find((day) => day.pinned && day.id !== editing?.ddayId) : undefined;
+    const other = next.asDday && next.pinned ? activePinnedDay(days, editing?.ddayId) : undefined;
     if (other) {
-      Alert.alert('고정을 바꿀까요?', `지금은 "${other.title}"이 고정되어 있어요.\n바꿀 날: ${next.title}`, [
+      Alert.alert('대표를 바꿀까요?', `지금은 "${other.title}"이 대표로 되어 있어요.\n바꿀 날: ${next.title}`, [
         { text: '취소', style: 'cancel' },
         { text: '바꾸기', onPress: () => onSave(next) },
       ]);
@@ -260,23 +275,25 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           style={styles.titleInput}
         />
 
-        <View style={styles.chips} accessibilityRole="radiogroup">
-          {ASSIGNEES.map((option) => {
-            const selected = option === assignee;
-            const person = assigneeTone(option);
-            return (
-              <Pressable
-                key={option}
-                onPress={() => setAssignee(option)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${option}의 일정`}
-                style={[styles.chip, selected && { backgroundColor: person.bg, borderColor: person.fg }]}>
-                <Text style={[styles.chipLabel, selected && { color: person.fg }]}>{option}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {showAssignees ? (
+          <View style={styles.chips} accessibilityRole="radiogroup">
+            {assigneeChoices.map((option) => {
+              const selected = option === resolvedAssignee;
+              const person = personTone(option);
+              return (
+                <Pressable
+                  key={option}
+                  onPress={() => setAssignee(option)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${option}의 일정`}
+                  style={[styles.chip, selected && { backgroundColor: person.bg, borderColor: person.fg }]}>
+                  <Text style={[styles.chipLabel, selected && { color: person.fg }]}>{option}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         <View>
           <SwitchRow label="하루 종일" value={allDay} onValueChange={changeAllDay} />
@@ -320,13 +337,11 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           </Row>
           <SwitchRow
             label="디데이로 표시"
-            hint="홈에서 남은 날을 세어 둬요"
             value={asDday}
             onValueChange={setAsDday}
           />
           {asDday && (
             <View style={styles.ddayCard}>
-              <Text style={styles.ddayPreview}>홈에는 {countdownLabel(start)}로 보여요</Text>
               <View style={styles.row}>
                 <Text style={styles.rowLabel}>테마</Text>
                 <View style={styles.themes} accessibilityRole="radiogroup">
@@ -347,7 +362,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
                 </View>
               </View>
               <SwitchRow
-                label="홈에 고정"
+                label="대표로 표시"
                 hint="홈 큰 카드에 항상 보여요"
                 value={pinned}
                 onValueChange={setPinned}
@@ -637,13 +652,6 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
     borderRadius: radius.md,
     backgroundColor: palette.bg,
-  },
-  ddayPreview: {
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 20,
-    letterSpacing: -0.2,
-    color: palette.ink,
   },
   row: {
     flexDirection: 'row',

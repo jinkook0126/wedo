@@ -27,6 +27,7 @@ const ICONS = {
   trash: { ios: 'trash', android: 'delete', web: 'delete' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   arrowUp: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  cake: { ios: 'birthday.cake.fill', android: 'cake', web: 'cake' },
 } satisfies Record<string, SymbolViewProps['name']>;
 
 export type AppIconName = keyof typeof ICONS;
