@@ -27,6 +27,7 @@ import {
 import { palette, radius, toneColors, type Tone } from '@/constants/theme';
 import { useProfile } from '@/hooks/useProfile';
 import { daysBetween, fromDateKey } from '@/lib/date';
+import { activePinnedDay } from '@/lib/dday';
 import { assigneeTone, themeTone } from '@/lib/todo-due';
 
 export type NewEvent = {
@@ -84,13 +85,6 @@ function withDate(base: Date, date: Date) {
 
 function withTime(base: Date, time: Date) {
   return new Date(base.getFullYear(), base.getMonth(), base.getDate(), time.getHours(), time.getMinutes());
-}
-
-function countdownLabel(start: Date) {
-  const days = daysBetween(new Date(), start);
-  if (days === 0) return 'D-Day';
-  const count = Math.abs(days).toLocaleString('ko-KR');
-  return days > 0 ? `D-${count}` : `D+${count}`;
 }
 
 type Props = {
@@ -223,9 +217,9 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const save = () => {
     if (!canSave) return;
     const next = payload();
-    const other = next.asDday && next.pinned ? days.find((day) => day.pinned && day.id !== editing?.ddayId) : undefined;
+    const other = next.asDday && next.pinned ? activePinnedDay(days, editing?.ddayId) : undefined;
     if (other) {
-      Alert.alert('고정을 바꿀까요?', `지금은 "${other.title}"이 고정되어 있어요.\n바꿀 날: ${next.title}`, [
+      Alert.alert('대표를 바꿀까요?', `지금은 "${other.title}"이 대표로 되어 있어요.\n바꿀 날: ${next.title}`, [
         { text: '취소', style: 'cancel' },
         { text: '바꾸기', onPress: () => onSave(next) },
       ]);
@@ -343,13 +337,11 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           </Row>
           <SwitchRow
             label="디데이로 표시"
-            hint="홈에서 남은 날을 세어 둬요"
             value={asDday}
             onValueChange={setAsDday}
           />
           {asDday && (
             <View style={styles.ddayCard}>
-              <Text style={styles.ddayPreview}>홈에는 {countdownLabel(start)}로 보여요</Text>
               <View style={styles.row}>
                 <Text style={styles.rowLabel}>테마</Text>
                 <View style={styles.themes} accessibilityRole="radiogroup">
@@ -370,7 +362,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
                 </View>
               </View>
               <SwitchRow
-                label="홈에 고정"
+                label="대표로 표시"
                 hint="홈 큰 카드에 항상 보여요"
                 value={pinned}
                 onValueChange={setPinned}
@@ -660,13 +652,6 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
     borderRadius: radius.md,
     backgroundColor: palette.bg,
-  },
-  ddayPreview: {
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 20,
-    letterSpacing: -0.2,
-    color: palette.ink,
   },
   row: {
     flexDirection: 'row',

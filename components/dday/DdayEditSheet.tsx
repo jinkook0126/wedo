@@ -8,6 +8,7 @@ import { FormSheet } from '@/components/ui/FormSheet';
 import type { UpcomingDay } from '@/constants/sample-data';
 import { palette, radius, toneColors, type Tone } from '@/constants/theme';
 import { daysBetween, formatFullDate } from '@/lib/date';
+import { activePinnedDay } from '@/lib/dday';
 
 const THEMES: Tone[] = ['accent', 'green', 'blue'];
 
@@ -46,11 +47,11 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
       tone,
       pinned,
     };
-    const other = days.find((item) => item.pinned && item.id !== day.id);
+    const other = activePinnedDay(days, day.id);
     if (pinned && other) {
       Alert.alert(
-        '고정을 바꿀까요?',
-        `지금은 "${other.title}"이 고정되어 있어요.\n바꿀 날: ${patch.title}`,
+        '대표를 바꿀까요?',
+        `지금은 "${other.title}"이 대표로 되어 있어요.\n바꿀 날: ${patch.title}`,
         [
           { text: '취소', style: 'cancel' },
           {
@@ -135,7 +136,7 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
 
       <View style={styles.row}>
         <View style={styles.rowText}>
-          <Text style={styles.rowLabel}>홈에 고정</Text>
+          <Text style={styles.rowLabel}>대표로 표시</Text>
           <Text style={styles.rowHint}>홈 큰 카드에 항상 보여요</Text>
         </View>
         <Switch
@@ -144,7 +145,7 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
           trackColor={{ false: palette.line, true: palette.accent }}
           thumbColor="#FFFFFF"
           ios_backgroundColor={palette.line}
-          accessibilityLabel="홈에 고정"
+          accessibilityLabel="대표로 표시"
         />
       </View>
 

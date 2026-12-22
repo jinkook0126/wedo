@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddEventSheet, type SavedEvent } from '@/components/calendar/AddEventSheet';
 import { useCalendarEvents } from '@/components/calendar/CalendarEventsProvider';
-import { CalendarGrid } from '@/components/calendar/CalendarGrid';
+import { CalendarMonthPager } from '@/components/calendar/CalendarMonthPager';
 import { DaySchedule } from '@/components/calendar/DaySchedule';
 import { MonthPicker } from '@/components/calendar/MonthPicker';
 import { useDays } from '@/components/home/DaysProvider';
@@ -13,13 +13,16 @@ import { useStories } from '@/components/story/StoriesProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
 import { palette, radius, shadow, spacing, typography } from '@/constants/theme';
+import { useBirthdays } from '@/hooks/useBirthdays';
+import { useHolidays } from '@/hooks/useHolidays';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { birthdaysForYears } from '@/lib/birthday';
 import { isSameDay, toDateKey } from '@/lib/date';
+import { yearsForMonth } from '@/lib/holiday';
 import { queryKeys } from '@/lib/query-keys';
 
 function startOfToday() {
@@ -50,7 +53,7 @@ function calendarError() {
 }
 
 export default function CalendarScreen() {
-  const today = startOfToday();
+  const [today] = useState(startOfToday);
   const { days: countdowns } = useDays();
   const { days, saveEvent: persistEvent, removeEvent } = useCalendarEvents();
   const { posts } = useStories();
@@ -63,7 +66,12 @@ export default function CalendarScreen() {
   const [selectedDate, setSelectedDate] = useState(today);
   const [filter, setFilter] = useState('전체');
   const refreshUserId = session?.user.id ?? '';
-  useRefreshOnFocus([queryKeys.calendar(refreshUserId), queryKeys.ddays(refreshUserId), queryKeys.todos(refreshUserId)]);
+  useRefreshOnFocus([
+    queryKeys.calendar(refreshUserId),
+    queryKeys.ddays(refreshUserId),
+    queryKeys.todos(refreshUserId),
+    queryKeys.birthdays(refreshUserId),
+  ]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const self = members.find((member) => member.userId === userId);
@@ -73,7 +81,6 @@ export default function CalendarScreen() {
   const showFilters = paired && selfName.length > 0 && partnerName.length > 0;
   const filters = showFilters ? ['전체', '함께', selfName, partnerName] : [];
   const activeFilter = showFilters && filters.includes(filter) ? filter : '전체';
-  const isShowingToday = isSameMonth(cursor, today) && isSameDay(selectedDate, today);
   const daysWithStories = useMemo(() => {
     const next: Record<string, CalendarDay> = { ...days };
     for (const post of [...posts].reverse()) {
@@ -83,28 +90,48 @@ export default function CalendarScreen() {
     }
     return next;
   }, [days, posts]);
-  const visibleDays = applyFilter(daysWithStories, activeFilter);
+  const visibleDays = useMemo(
+    () => applyFilter(daysWithStories, activeFilter),
+    [daysWithStories, activeFilter],
+  );
+  const holidays = useHolidays(cursor.getFullYear(), cursor.getMonth());
+  const birthdayPeople = useBirthdays();
+  const birthdays = useMemo(
+    () => birthdaysForYears(birthdayPeople, yearsForMonth(cursor.getFullYear(), cursor.getMonth())),
+    [birthdayPeople, cursor],
+  );
 
-  const focusDate = (date: Date) => {
-    setSelectedDate(date);
-    if (!isSameMonth(date, cursor)) setCursor(startOfMonth(date));
-  };
+  const focusDate = useCallback(
+    (date: Date) => {
+      setSelectedDate(date);
+      if (!isSameMonth(date, cursor)) setCursor(startOfMonth(date));
+    },
+    [cursor],
+  );
 
-  const selectDate = (date: Date) => {
-    if (isSameDay(date, selectedDate)) openCreate();
-    else focusDate(date);
-  };
+  const selectedDateRef = useRef(selectedDate);
+  useLayoutEffect(() => {
+    selectedDateRef.current = selectedDate;
+  }, [selectedDate]);
 
   const closeSheet = () => {
     setSheetOpen(false);
     setEditing(null);
   };
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setOverlay(null);
     setEditing(null);
     setSheetOpen(true);
-  };
+  }, [setOverlay]);
+
+  const selectDate = useCallback(
+    (date: Date) => {
+      if (isSameDay(date, selectedDateRef.current)) openCreate();
+      else focusDate(date);
+    },
+    [focusDate, openCreate],
+  );
 
   const openEdit = (event: CalendarEvent) => {
     setOverlay(null);
@@ -127,13 +154,39 @@ export default function CalendarScreen() {
       .catch(calendarError);
   };
 
-  const shiftMonth = (delta: number) => {
-    const next = new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1);
+  const swipeBase = useRef<{ cursor: Date; selectedDate: Date } | null>(null);
+
+  const applyMonth = (next: Date, selected: Date) => {
     setCursor(next);
-    setSelectedDate(isSameMonth(next, today) ? today : next);
+    setSelectedDate(selected);
+  };
+
+  const commitPreview = () => {
+    swipeBase.current = null;
+  };
+
+  const shiftMonth = (delta: number) => {
+    swipeBase.current = null;
+    const next = new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1);
+    applyMonth(next, isSameMonth(next, today) ? today : next);
+  };
+
+  const previewMonth = (delta: number) => {
+    if (delta === 0) {
+      const base = swipeBase.current;
+      swipeBase.current = null;
+      if (!base) return;
+      applyMonth(base.cursor, base.selectedDate);
+      return;
+    }
+    if (!swipeBase.current) swipeBase.current = { cursor, selectedDate };
+    const base = swipeBase.current.cursor;
+    const next = new Date(base.getFullYear(), base.getMonth() + delta, 1);
+    applyMonth(next, isSameMonth(next, today) ? today : next);
   };
 
   const goToToday = () => {
+    swipeBase.current = null;
     setCursor(startOfMonth(today));
     setSelectedDate(today);
   };
@@ -155,6 +208,7 @@ export default function CalendarScreen() {
             onClose={() => setOverlay(null)}
             onSelect={(year, month) => {
               const next = new Date(year, month, 1);
+              swipeBase.current = null;
               setCursor(next);
               setSelectedDate(isSameMonth(next, today) ? today : next);
               setOverlay(null);
@@ -172,43 +226,31 @@ export default function CalendarScreen() {
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setOverlay(null)}>
         <View style={styles.headerBlock}>
-        <ScreenHeader
-          title={
-            <View ref={titleRef} collapsable={false}>
-              <Pressable
-                onPress={openMonthPicker}
-                accessibilityRole="button"
-                accessibilityLabel={`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월, 연월 선택`}
-                hitSlop={6}
-                style={({ pressed }) => [styles.monthButton, pressed && { opacity: 0.6 }]}>
-                <Text style={typography.title}>{`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월`}</Text>
-                <AppIcon name="chevronDown" color={palette.ink} size={14} />
-              </Pressable>
-            </View>
-          }
-          right={
-            <View style={styles.nav}>
-              <Pressable
-                onPress={goToToday}
-                disabled={isShowingToday}
-                accessibilityRole="button"
-                accessibilityLabel="오늘로 이동"
-                accessibilityState={{ disabled: isShowingToday }}
-                hitSlop={6}
-                style={({ pressed }) => [
-                  styles.todayButton,
-                  isShowingToday && styles.todayButtonIdle,
-                  pressed && { opacity: 0.6 },
-                ]}>
-                <Text style={[styles.todayLabel, isShowingToday && styles.todayLabelIdle]}>
-                  오늘
-                </Text>
-              </Pressable>
-              <NavButton icon="chevronLeft" label="이전 달" onPress={() => shiftMonth(-1)} />
-              <NavButton icon="chevronRight" label="다음 달" onPress={() => shiftMonth(1)} />
-            </View>
-          }
-        />
+        <View style={styles.headerRow}>
+          <View ref={titleRef} collapsable={false} style={styles.monthWrap}>
+            <Pressable
+              onPress={openMonthPicker}
+              accessibilityRole="button"
+              accessibilityLabel={`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월, 연월 선택`}
+              hitSlop={6}
+              style={({ pressed }) => [styles.monthButton, pressed && { opacity: 0.6 }]}>
+              <Text style={typography.title}>{`${cursor.getFullYear()}년 ${cursor.getMonth() + 1}월`}</Text>
+              <AppIcon name="chevronDown" color={palette.ink} size={14} />
+            </Pressable>
+          </View>
+          <View style={styles.nav}>
+            <NavButton icon="chevronLeft" label="이전 달" onPress={() => shiftMonth(-1)} />
+            <Pressable
+              onPress={goToToday}
+              accessibilityRole="button"
+              accessibilityLabel="오늘로 이동"
+              hitSlop={6}
+              style={({ pressed }) => [styles.todayButton, pressed && { opacity: 0.6 }]}>
+              <Text style={styles.todayLabel}>오늘</Text>
+            </Pressable>
+            <NavButton icon="chevronRight" label="다음 달" onPress={() => shiftMonth(1)} />
+          </View>
+        </View>
         {showFilters ? (
           <View style={styles.filters} accessibilityRole="tablist">
             {filters.map((option) => {
@@ -228,17 +270,23 @@ export default function CalendarScreen() {
           </View>
         ) : null}
         </View>
-        <CalendarGrid
+        <CalendarMonthPager
           year={cursor.getFullYear()}
           month={cursor.getMonth()}
           days={visibleDays}
           selectedDate={selectedDate}
           onSelectDate={selectDate}
+          onPreviewMonth={previewMonth}
+          onCommitMonth={commitPreview}
           today={today}
+          holidays={holidays}
+          birthdays={birthdays}
         />
         <DaySchedule
           date={selectedDate}
           day={visibleDays[toDateKey(selectedDate)]}
+          holidayName={holidays[toDateKey(selectedDate)]}
+          birthdays={birthdays[toDateKey(selectedDate)]}
           filtered={activeFilter !== '전체'}
           onPressEvent={openEdit}
         />
@@ -273,7 +321,7 @@ function NavButton({ icon, label, onPress }: NavButtonProps) {
       accessibilityLabel={label}
       hitSlop={6}
       style={({ pressed }) => [styles.navButton, pressed && { opacity: 0.6 }]}>
-      <AppIcon name={icon} color={palette.ink} size={16} />
+      <AppIcon name={icon} color={palette.ink} size={18} />
     </Pressable>
   );
 }
@@ -291,6 +339,15 @@ const styles = StyleSheet.create({
   },
   headerBlock: {
     gap: 14,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  monthWrap: {
+    flex: 1,
   },
   monthButton: {
     flexDirection: 'row',
@@ -328,35 +385,29 @@ const styles = StyleSheet.create({
   },
   nav: {
     flexDirection: 'row',
-    gap: 8,
-    paddingBottom: 4,
+    alignItems: 'center',
+    height: 40,
+    paddingHorizontal: 4,
+    borderRadius: radius.pill,
+    backgroundColor: palette.surface,
+    boxShadow: shadow.card,
   },
   todayButton: {
-    height: 34,
-    paddingHorizontal: 14,
+    height: 28,
+    paddingHorizontal: 12,
     borderRadius: radius.pill,
     backgroundColor: palette.soft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  todayButtonIdle: {
-    backgroundColor: palette.surface,
-    boxShadow: shadow.card,
   },
   todayLabel: {
     ...typography.caption,
     fontWeight: '700',
     color: palette.accent,
   },
-  todayLabelIdle: {
-    color: palette.muted,
-  },
   navButton: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.pill,
-    backgroundColor: palette.surface,
-    boxShadow: shadow.card,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },

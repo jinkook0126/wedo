@@ -221,6 +221,7 @@ export default function MyPageScreen() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.profile(userId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.memos(userId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.todos(userId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.birthdays(userId) });
   };
 
   const saveProfile = (patch: ProfilePatch) => {

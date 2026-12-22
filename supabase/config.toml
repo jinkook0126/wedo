@@ -1,0 +1,4 @@
+project_id = "ipcrnkdeqigujiwgieyf"
+
+[functions.sync-holidays]
+verify_jwt = true

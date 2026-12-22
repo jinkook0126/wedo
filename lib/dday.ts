@@ -1,6 +1,6 @@
 import type { DdayAlarm, UpcomingDay } from '@/constants/sample-data';
 import type { Tone } from '@/constants/theme';
-import { fromDateKey, toDateKey } from '@/lib/date';
+import { daysBetween, fromDateKey, toDateKey } from '@/lib/date';
 import { visibleBucketUserIds } from '@/lib/bucket';
 import { supabase } from '@/lib/supabase';
 
@@ -45,6 +45,14 @@ export function mapDday(row: DdayRow): UpcomingDay {
 
 export function ddayDateKey(date: Date) {
   return toDateKey(date);
+}
+
+export function isUpcomingDday(day: UpcomingDay, today = new Date()) {
+  return Boolean(day.repeatsYearly) || daysBetween(today, day.date) >= 0;
+}
+
+export function activePinnedDay(days: UpcomingDay[], exceptId?: string, today = new Date()) {
+  return days.find((day) => day.pinned && day.id !== exceptId && isUpcomingDday(day, today));
 }
 
 export async function fetchDdayState(userId: string) {

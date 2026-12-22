@@ -5,6 +5,8 @@ export const queryKeys = {
   profile: (userId: string) => ['profile', userId] as const,
   ddays: (userId: string) => ['ddays', userId] as const,
   calendar: (userId: string) => ['calendar', userId] as const,
+  holidays: (years: number[]) => ['holidays', ...years] as const,
+  birthdays: (userId: string) => ['birthdays', userId] as const,
 };
 
 export function coupleQueryKeys(userId: string) {
@@ -15,5 +17,6 @@ export function coupleQueryKeys(userId: string) {
     queryKeys.profile(userId),
     queryKeys.ddays(userId),
     queryKeys.calendar(userId),
+    queryKeys.birthdays(userId),
   ];
 }
