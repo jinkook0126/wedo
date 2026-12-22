@@ -120,6 +120,22 @@ export const initialPosts: StoryPost[] = [
   },
 ];
 
+const MONTH_HIGHLIGHT_ID = 'tag-month';
+
+function monthPrefix(today: Date) {
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Photos for a top highlight, oldest first. "이번 달" uses this month's posts. */
+export function highlightPhotos(posts: StoryPost[], tagId: string, today = new Date()) {
+  const matched = posts.filter((post) =>
+    tagId === MONTH_HIGHLIGHT_ID ? post.date.startsWith(monthPrefix(today)) : post.tagId === tagId,
+  );
+  return [...matched]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    .flatMap((post) => post.photos.filter((uri) => uri.length > 0));
+}
+
 /** "오늘" / "어제" / "11월 2일" */
 export function storyRelativeDay(dateKey: string, today = new Date()) {
   const diff = daysBetween(fromDateKey(dateKey), today);

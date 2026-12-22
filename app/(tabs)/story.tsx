@@ -10,6 +10,7 @@ import { StoryHighlights } from '@/components/story/StoryHighlights';
 import { StoryMap } from '@/components/story/StoryMap';
 import { StoryPostCard } from '@/components/story/StoryPostCard';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
+import { highlightPhotos } from '@/constants/story-data';
 import { palette, spacing, typography } from '@/constants/theme';
 
 const TABS = [
@@ -23,8 +24,6 @@ export default function StoryScreen() {
   const { posts, tags } = useStories();
   const { openMenu, closeMenu } = useStoryMenu();
   const [tab, setTab] = useState<StoryTab>('feed');
-  const [tagId, setTagId] = useState<string | null>(null);
-  const visible = tagId ? posts.filter((post) => post.tagId === tagId) : posts;
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -46,15 +45,16 @@ export default function StoryScreen() {
           keyboardShouldPersistTaps="handled">
           <StoryHighlights
             tags={tags}
-            selectedId={tagId}
-            onSelect={(id) => setTagId((current) => (current === id ? null : id))}
+            onSelect={(id) => {
+              closeMenu();
+              if (highlightPhotos(posts, id).length === 0) return;
+              router.push({ pathname: '/story/tag/[id]', params: { id } });
+            }}
           />
-          {visible.length === 0 ? (
-            <Text style={styles.empty}>
-              {tagId ? '이 태그의 스토리가 아직 없어요' : '아직 기록된 스토리가 없어요'}
-            </Text>
+          {posts.length === 0 ? (
+            <Text style={styles.empty}>아직 기록된 스토리가 없어요</Text>
           ) : (
-            visible.map((post) => (
+            posts.map((post) => (
               <StoryPostCard
                 key={post.id}
                 post={post}

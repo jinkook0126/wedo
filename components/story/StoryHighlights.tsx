@@ -5,36 +5,31 @@ import { palette, radius, spacing, typography } from '@/constants/theme';
 
 type Props = {
   tags: StoryTag[];
-  selectedId: string | null;
   onSelect: (id: string) => void;
 };
 
-export function StoryHighlights({ tags, selectedId, onSelect }: Props) {
+export function StoryHighlights({ tags, onSelect }: Props) {
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       style={styles.scroller}
       contentContainerStyle={styles.row}>
-      {tags.map((tag) => {
-        const selected = tag.id === selectedId;
-        return (
-          <Pressable
-            key={tag.id}
-            onPress={() => onSelect(tag.id)}
-            accessibilityRole="button"
-            accessibilityLabel={tag.label}
-            accessibilityState={{ selected }}
-            style={({ pressed }) => [styles.item, pressed && { opacity: 0.7 }]}>
-            <View style={[styles.ring, selected && styles.ringSelected]}>
-              <View style={[styles.swatch, { backgroundColor: tag.color }]} />
-            </View>
-            <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1}>
-              {tag.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {tags.map((tag) => (
+        <Pressable
+          key={tag.id}
+          onPress={() => onSelect(tag.id)}
+          accessibilityRole="button"
+          accessibilityLabel={`${tag.label} 스토리`}
+          style={({ pressed }) => [styles.item, pressed && { opacity: 0.7 }]}>
+          <View style={styles.ring}>
+            <View style={[styles.swatch, { backgroundColor: tag.color }]} />
+          </View>
+          <Text style={styles.label} numberOfLines={1}>
+            {tag.label}
+          </Text>
+        </Pressable>
+      ))}
     </ScrollView>
   );
 }
@@ -63,9 +58,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: palette.accent,
   },
-  ringSelected: {
-    borderWidth: 2.5,
-  },
   swatch: {
     flex: 1,
     borderRadius: radius.pill,
@@ -75,8 +67,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: palette.ink,
     textAlign: 'center',
-  },
-  labelSelected: {
-    color: palette.accent,
   },
 });

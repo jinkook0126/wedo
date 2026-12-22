@@ -94,6 +94,15 @@ function RootNavigator() {
         options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
       />
       <Stack.Screen
+        name="story/tag/[id]"
+        options={{
+          headerShown: false,
+          presentation: 'fullScreenModal',
+          animation: 'fade',
+          contentStyle: { backgroundColor: '#000000' },
+        }}
+      />
+      <Stack.Screen
         name="story/edit"
         options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
       />
