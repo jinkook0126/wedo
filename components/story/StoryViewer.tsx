@@ -6,11 +6,10 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   Easing,
-  Extrapolation,
-  interpolate,
   interpolateColor,
   type SharedValue,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -155,19 +154,9 @@ export function StoryViewer({ tagId }: { tagId: string }) {
   const itemAnimation = useCallback<CarouselItemAnimation>(
     (value) => {
       'worklet';
-      const zIndex = interpolate(value, [-1, 0, 1], [-1000, 0, -1000]);
-      const translateX = interpolate(value, [-1, 0, 1], [-width, 0, width], Extrapolation.CLAMP);
-      const scale = interpolate(value, [-1, 0, 1], [0.49, 1, 0.49], Extrapolation.CLAMP);
-      const perspective = interpolate(
-        value,
-        [-1, 0, 1],
-        [width * 0.89, width * 1.5, width * 0.89],
-        Extrapolation.CLAMP,
-      );
-      const rotateY = `${interpolate(value, [-1, 0, 1], [-90, 0, 90], Extrapolation.CLAMP)}deg`;
       return {
-        zIndex,
-        transform: [{ scale }, { translateX }, { perspective }, { rotateY }],
+        transform: [{ translateX: value * width }],
+        opacity: Math.abs(value) >= 1 ? 0 : 1,
       };
     },
     [width],
@@ -208,10 +197,12 @@ export function StoryViewer({ tagId }: { tagId: string }) {
           uri={item}
           label={`${tag?.label ?? ''} 사진 ${photoIndex + 1}`}
           relativeProgress={relativeProgress}
+          width={width}
+          height={height}
         />
       </Pressable>
     ),
-    [handleTap, onHoldEnd, onHoldStart, tag?.label],
+    [handleTap, height, onHoldEnd, onHoldStart, tag?.label, width],
   );
 
   if (!tag || photos.length === 0) return <View style={styles.screen} />;
@@ -271,11 +262,31 @@ function CubePhoto({
   uri,
   label,
   relativeProgress,
+  width,
+  height,
 }: {
   uri: string;
   label: string;
   relativeProgress: SharedValue<number>;
+  width: number;
+  height: number;
 }) {
+  const size = { width, height };
+  const edge = useDerivedValue(() => (relativeProgress.value < 0 ? width / 2 : -width / 2));
+  const toEdge = useAnimatedStyle(() => ({
+    transform: [{ translateX: edge.value }],
+  }));
+  const turn = useAnimatedStyle(() => ({
+    transform: [
+      { perspective: width * (900 / 330) },
+      {
+        rotateY: `${Math.max(-1, Math.min(1, relativeProgress.value)) * 90}deg`,
+      },
+    ],
+  }));
+  const fromEdge = useAnimatedStyle(() => ({
+    transform: [{ translateX: -edge.value }],
+  }));
   const maskStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
       relativeProgress.value,
@@ -285,16 +296,20 @@ function CubePhoto({
   }));
 
   return (
-    <View style={styles.page}>
-      <Image
-        source={{ uri }}
-        resizeMode="cover"
-        accessibilityIgnoresInvertColors
-        accessibilityLabel={label}
-        style={styles.photo}
-      />
-      <Animated.View pointerEvents="none" style={[styles.shade, maskStyle]} />
-    </View>
+    <Animated.View style={[size, toEdge]}>
+      <Animated.View style={[size, styles.face, turn]}>
+        <Animated.View style={[size, fromEdge]}>
+          <Image
+            source={{ uri }}
+            resizeMode="cover"
+            accessibilityIgnoresInvertColors
+            accessibilityLabel={label}
+            style={size}
+          />
+          <Animated.View pointerEvents="none" style={[styles.shade, maskStyle]} />
+        </Animated.View>
+      </Animated.View>
+    </Animated.View>
   );
 }
 
@@ -328,8 +343,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000000',
   },
-  photo: {
-    ...StyleSheet.absoluteFill,
+  face: {
+    backfaceVisibility: 'hidden',
   },
   shade: {
     ...StyleSheet.absoluteFill,
