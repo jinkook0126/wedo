@@ -25,7 +25,6 @@ type StoriesContextValue = {
   addPost: (draft: StoryDraft) => string;
   updatePost: (id: string, draft: StoryDraft) => void;
   removePost: (id: string) => void;
-  toggleLike: (id: string) => void;
   addComment: (id: string, text: string) => void;
   addTag: (label: string) => string;
   touchTag: (id: string) => void;
@@ -44,8 +43,6 @@ export function StoriesProvider({ children }: { children: ReactNode }) {
         id,
         author: CURRENT_USER,
         avatar: COVER_PHOTO_URI,
-        liked: false,
-        likeCount: 0,
         comments: [],
         ...draft,
       },
@@ -60,16 +57,6 @@ export function StoriesProvider({ children }: { children: ReactNode }) {
 
   const removePost = (id: string) => {
     setPosts((prev) => prev.filter((post) => post.id !== id));
-  };
-
-  const toggleLike = (id: string) => {
-    setPosts((prev) =>
-      prev.map((post) => {
-        if (post.id !== id) return post;
-        const liked = !post.liked;
-        return { ...post, liked, likeCount: Math.max(0, post.likeCount + (liked ? 1 : -1)) };
-      }),
-    );
   };
 
   const addComment = (id: string, text: string) => {
@@ -109,7 +96,7 @@ export function StoriesProvider({ children }: { children: ReactNode }) {
 
   return (
     <StoriesContext.Provider
-      value={{ posts, tags, addPost, updatePost, removePost, toggleLike, addComment, addTag, touchTag }}>
+      value={{ posts, tags, addPost, updatePost, removePost, addComment, addTag, touchTag }}>
       {children}
     </StoriesContext.Provider>
   );

@@ -64,14 +64,14 @@ export function PhotoCarousel({ photos, onPressPhoto, rounded = true }: Props) {
             </Text>
           </View>
         )}
+        {photos.length > 1 && (
+          <View style={styles.dots} pointerEvents="none">
+            {photos.map((uri, i) => (
+              <View key={`${uri}-${i}`} style={[styles.dot, i === index && styles.dotActive]} />
+            ))}
+          </View>
+        )}
       </View>
-      {photos.length > 1 && (
-        <View style={styles.dots}>
-          {photos.map((uri, i) => (
-            <View key={`${uri}-${i}`} style={[styles.dot, i === index && styles.dotActive]} />
-          ))}
-        </View>
-      )}
     </View>
   );
 }
@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.line,
   },
   rounded: {
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
   },
   photo: {
     aspectRatio: 1,
@@ -104,6 +104,10 @@ const styles = StyleSheet.create({
     color: palette.ink,
   },
   dots: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 12,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
@@ -113,11 +117,11 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: radius.pill,
-    backgroundColor: '#D3D0C8',
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   dotActive: {
     width: 14,
     height: 5,
-    backgroundColor: palette.accent,
+    backgroundColor: '#FFFFFF',
   },
 });

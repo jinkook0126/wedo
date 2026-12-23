@@ -1,4 +1,4 @@
-import { daysBetween, formatKoreanTime, formatMonthDay, formatShortDate, fromDateKey, toDateKey, toTimeKey } from '@/lib/date';
+import { daysBetween, formatKoreanDate, formatKoreanTime, formatMonthDay, formatShortDate, fromDateKey, toDateKey, toTimeKey } from '@/lib/date';
 
 import { COVER_PHOTO_URI } from './sample-data';
 
@@ -43,8 +43,6 @@ export type StoryPost = {
   caption: string;
   tagId: string | null;
   bucketId: string | null;
-  liked: boolean;
-  likeCount: number;
   comments: StoryComment[];
 };
 
@@ -69,8 +67,6 @@ export const initialPosts: StoryPost[] = [
     caption: '갓 구운 빵 냄새에 이끌려 들어간 곳. 특별한 계획 없이 걸어도 너와 함께라면 언제나 좋은 하루.',
     tagId: 'tag-weekend',
     bucketId: null,
-    liked: false,
-    likeCount: 1,
     comments: [
       { id: 'c1', author: '진국', text: '여기 또 가자! 빵 냄새 진짜 좋았어', createdAt: at(-1, 15, 20) },
       { id: 'c2', author: '지현', text: '다음엔 아침 일찍 와서 먹자', createdAt: at(-1, 15, 42) },
@@ -86,8 +82,6 @@ export const initialPosts: StoryPost[] = [
     caption: '바다를 보며 나란히 앉아 있던 오후. 아무 말 없이도 충분했던 우리만의 시간.',
     tagId: 'tag-jeju',
     bucketId: null,
-    liked: false,
-    likeCount: 0,
     comments: [
       {
         id: 'c3',
@@ -107,8 +101,6 @@ export const initialPosts: StoryPost[] = [
     caption: '텐트를 처음으로 둘이서 쳤어요.',
     tagId: 'tag-first',
     bucketId: 'b4',
-    liked: false,
-    likeCount: 0,
     comments: [
       {
         id: 'c4',
@@ -134,6 +126,16 @@ export function highlightPhotos(posts: StoryPost[], tagId: string, today = new D
   return [...matched]
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     .flatMap((post) => post.photos.filter((uri) => uri.length > 0));
+}
+
+/** Newest photos first, for album covers. */
+export function albumCoverPhotos(posts: StoryPost[], tagId: string, today = new Date()) {
+  return [...highlightPhotos(posts, tagId, today)].reverse();
+}
+
+/** "11월 3일 화요일" */
+export function storyDiaryDate(dateKey: string) {
+  return formatKoreanDate(fromDateKey(dateKey));
 }
 
 /** "오늘" / "어제" / "11월 2일" */

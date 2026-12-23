@@ -45,6 +45,7 @@ export default function StoryScreen() {
           keyboardShouldPersistTaps="handled">
           <StoryHighlights
             tags={tags}
+            posts={posts}
             onSelect={(id) => {
               closeMenu();
               if (highlightPhotos(posts, id).length === 0) return;
@@ -97,7 +98,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.screen,
     paddingBottom: FAB_SIZE + spacing.screen * 2,
-    gap: spacing.section,
+    gap: 28,
   },
   empty: {
     ...typography.body,

@@ -23,7 +23,7 @@ import { useStoryMenu } from './StoryActionsMenu';
 import { useStories } from './StoriesProvider';
 
 export function StoryDetail({ postId }: { postId: string }) {
-  const { posts, tags, toggleLike, addComment } = useStories();
+  const { posts, tags, addComment } = useStories();
   const { openMenu, closeMenu } = useStoryMenu();
   const post = posts.find((item) => item.id === postId);
   const tag = tags.find((item) => item.id === post?.tagId);
@@ -103,24 +103,7 @@ export function StoryDetail({ postId }: { postId: string }) {
           <PhotoCarousel photos={post.photos} rounded={false} />
 
           <View style={styles.body}>
-            <View style={styles.actions}>
-              <Pressable
-                onPress={() => toggleLike(post.id)}
-                accessibilityRole="button"
-                accessibilityLabel={post.liked ? '공감 취소' : '공감'}
-                accessibilityState={{ selected: post.liked }}
-                hitSlop={6}
-                style={({ pressed }) => [styles.like, pressed && styles.pressed]}>
-                <AppIcon
-                  name={post.liked ? 'heartFill' : 'heart'}
-                  color={post.liked ? palette.accent : palette.ink}
-                  size={22}
-                />
-                <Text style={styles.count}>{post.likeCount}</Text>
-              </Pressable>
-              <View style={styles.spacer} />
-              {tag ? <Text style={styles.tag}>#{tag.label}</Text> : null}
-            </View>
+            {tag ? <Text style={styles.tag}>#{tag.label}</Text> : null}
 
             {post.caption.length > 0 && <Text style={styles.caption}>{post.caption}</Text>}
 
@@ -220,25 +203,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 4,
     gap: 14,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  like: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  count: {
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 18,
-    letterSpacing: -0.2,
-    color: palette.ink,
-  },
-  spacer: {
-    flex: 1,
   },
   tag: {
     fontSize: 13,

@@ -1,42 +1,82 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { StoryTag } from '@/constants/story-data';
-import { palette, radius, spacing, typography } from '@/constants/theme';
+import { albumCoverPhotos, type StoryPost, type StoryTag } from '@/constants/story-data';
+import { palette, spacing } from '@/constants/theme';
 
 type Props = {
   tags: StoryTag[];
+  posts: StoryPost[];
   onSelect: (id: string) => void;
 };
 
-export function StoryHighlights({ tags, onSelect }: Props) {
+const COVER = 88;
+const STACK = 10;
+
+export function StoryHighlights({ tags, posts, onSelect }: Props) {
+  const albums = tags
+    .map((tag) => {
+      const photos = albumCoverPhotos(posts, tag.id);
+      return { tag, photos, count: photos.length };
+    })
+    .filter((album) => album.count > 0);
+
+  if (albums.length === 0) return null;
+
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.scroller}
-      contentContainerStyle={styles.row}>
-      {tags.map((tag) => (
-        <Pressable
-          key={tag.id}
-          onPress={() => onSelect(tag.id)}
-          accessibilityRole="button"
-          accessibilityLabel={`${tag.label} 스토리`}
-          style={({ pressed }) => [styles.item, pressed && { opacity: 0.7 }]}>
-          <View style={styles.ring}>
-            <View style={[styles.swatch, { backgroundColor: tag.color }]} />
-          </View>
-          <Text style={styles.label} numberOfLines={1}>
-            {tag.label}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <View style={styles.section}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.scroller}
+        contentContainerStyle={styles.row}>
+        {albums.map(({ tag, photos, count }) => (
+          <Pressable
+            key={tag.id}
+            onPress={() => onSelect(tag.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`${tag.label}, 사진 ${count}장`}
+            style={({ pressed }) => [styles.item, pressed && { opacity: 0.72 }]}>
+            <AlbumCover photos={photos} />
+            <Text style={styles.label} numberOfLines={1}>
+              {tag.label}
+            </Text>
+            <Text style={styles.count}>사진 {count}장</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
-const RING = 64;
+function AlbumCover({ photos }: { photos: string[] }) {
+  const stack = photos.slice(0, 3);
+  const front = stack[0];
+  const mid = stack[1];
+  const back = stack[2];
+
+  return (
+    <View style={styles.cover}>
+      {back ? (
+        <Image source={{ uri: back }} accessibilityIgnoresInvertColors style={[styles.photo, styles.back]} />
+      ) : null}
+      {mid ? (
+        <Image
+          source={{ uri: mid }}
+          accessibilityIgnoresInvertColors
+          style={[styles.photo, back ? styles.mid : styles.back]}
+        />
+      ) : null}
+      {front ? (
+        <Image source={{ uri: front }} accessibilityIgnoresInvertColors style={[styles.photo, styles.front]} />
+      ) : null}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
+  section: {
+    gap: 12,
+  },
   scroller: {
     marginHorizontal: -spacing.screen,
     flexGrow: 0,
@@ -46,26 +86,49 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   item: {
-    width: RING + 8,
-    alignItems: 'center',
-    gap: 8,
+    width: COVER + STACK,
+    gap: 6,
   },
-  ring: {
-    width: RING,
-    height: RING,
-    padding: 3,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: palette.accent,
+  cover: {
+    width: COVER + STACK,
+    height: COVER + 6,
   },
-  swatch: {
-    flex: 1,
-    borderRadius: radius.pill,
+  photo: {
+    position: 'absolute',
+    width: COVER,
+    height: COVER,
+    borderRadius: 20,
+    backgroundColor: palette.line,
+    borderWidth: 2,
+    borderColor: palette.bg,
+  },
+  back: {
+    top: 6,
+    left: STACK,
+    transform: [{ rotate: '8deg' }],
+  },
+  mid: {
+    top: 3,
+    left: 5,
+    transform: [{ rotate: '-5deg' }],
+  },
+  front: {
+    top: 0,
+    left: 0,
   },
   label: {
-    ...typography.micro,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    letterSpacing: -0.2,
     color: palette.ink,
-    textAlign: 'center',
+  },
+  count: {
+    marginTop: -4,
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 15,
+    letterSpacing: -0.1,
+    color: palette.muted,
   },
 });
