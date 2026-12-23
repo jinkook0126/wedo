@@ -23,13 +23,23 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { ContentSheet } from '@/components/ui/ContentSheet';
 import { palette, radius } from '@/constants/theme';
 import { toDateKey } from '@/lib/date';
+import { waitForPlacePick } from '@/lib/place-search-session';
+import {
+  currentPlace,
+  hasPhotoLocation,
+  resolvePickedPhoto,
+  storyPlaceFromPhotos,
+  type DraftPhoto,
+  type PlacePick,
+} from '@/lib/photo-location';
 
+import { LocationAddSheet } from './LocationAddSheet';
 import { useStories } from './StoriesProvider';
 import { TagPickerSheet } from './TagPickerSheet';
 
 const MAX_PHOTOS = 10;
 
-type Picker = 'tag' | 'place' | 'bucket' | null;
+type Picker = 'tag' | 'location' | 'bucket' | null;
 
 export function StoryEditor({ postId }: { postId?: string }) {
   const navigation = useNavigation();
@@ -38,20 +48,25 @@ export function StoryEditor({ postId }: { postId?: string }) {
   const post = postId ? posts.find((item) => item.id === postId) : undefined;
   const removed = useRef(false);
 
-  const [photos, setPhotos] = useState<string[]>(() => post?.photos ?? []);
+  const [photos, setPhotos] = useState<DraftPhoto[]>(() =>
+    (post?.photos ?? []).map((uri) => ({ uri, place: post?.place || undefined })),
+  );
   const [caption, setCaption] = useState(() => post?.caption ?? '');
   const [date, setDate] = useState(() => (post ? dateFromKey(post.date) : new Date()));
-  const [place, setPlace] = useState(() => post?.place ?? '');
   const [tagId, setTagId] = useState<string | null>(() => post?.tagId ?? null);
   const [bucketId, setBucketId] = useState<string | null>(() => post?.bucketId ?? null);
   const [picker, setPicker] = useState<Picker>(null);
+  const [locating, setLocating] = useState(false);
 
   const tag = tags.find((item) => item.id === tagId);
   const bucket = bucketItems.find((item) => item.id === bucketId);
   const canSave = photos.length > 0;
   const dateKey = toDateKey(date);
+  const locatedCount = photos.filter(hasPhotoLocation).length;
+  const missingPhotos = photos.filter((photo) => !hasPhotoLocation(photo));
+  const place = storyPlaceFromPhotos(photos, post?.place ?? '');
   const dirty =
-    photos.join('|') !== (post?.photos ?? []).join('|') ||
+    photos.map((photo) => photo.uri).join('|') !== (post?.photos ?? []).join('|') ||
     caption !== (post?.caption ?? '') ||
     dateKey !== (post?.date ?? toDateKey(new Date())) ||
     place !== (post?.place ?? '') ||
@@ -96,15 +111,52 @@ export function StoryEditor({ postId }: { postId?: string }) {
       selectionLimit: remaining,
       orderedSelection: true,
       quality: 0.8,
+      exif: true,
     });
     if (result.canceled) return;
-    setPhotos((prev) => [...prev, ...result.assets.map((asset) => asset.uri)].slice(0, MAX_PHOTOS));
+    const picked = await Promise.all(result.assets.map((asset) => resolvePickedPhoto(asset)));
+    setPhotos((prev) => [...prev, ...picked].slice(0, MAX_PHOTOS));
+  };
+
+  const applyPlace = (picked: PlacePick) => {
+    setPhotos((prev) =>
+      prev.map((photo) =>
+        hasPhotoLocation(photo)
+          ? photo
+          : { ...photo, latitude: picked.latitude, longitude: picked.longitude, place: picked.name },
+      ),
+    );
+  };
+
+  const useCurrentLocation = async () => {
+    setLocating(true);
+    try {
+      const picked = await currentPlace();
+      if (!picked) {
+        Alert.alert('위치 권한이 필요해요', '현재 위치를 쓰려면 위치 접근을 허용해 주세요.');
+        return;
+      }
+      applyPlace(picked);
+      setPicker(null);
+    } catch {
+      Alert.alert('현재 위치를 가져오지 못했어요');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const searchPlace = async () => {
+    setPicker(null);
+    const pendingPick = waitForPlacePick();
+    router.push('/story/place-search');
+    const picked = await pendingPick;
+    if (picked) applyPlace(picked);
   };
 
   const save = () => {
     if (!canSave) return;
     const draft = {
-      photos,
+      photos: photos.map((photo) => photo.uri),
       caption: caption.trim(),
       date: dateKey,
       place: place.trim(),
@@ -172,24 +224,32 @@ export function StoryEditor({ postId }: { postId?: string }) {
             keyboardShouldPersistTaps="handled"
             style={styles.photoScroller}
             contentContainerStyle={styles.photos}>
-            {photos.map((uri, index) => (
-              <View key={`${uri}-${index}`} style={styles.tile}>
-                <Image source={{ uri }} style={styles.thumb} accessibilityIgnoresInvertColors />
-                {index === 0 && (
-                  <View style={styles.cover} pointerEvents="none">
-                    <Text style={styles.coverLabel}>대표</Text>
+            {photos.map((photo, index) => {
+              const located = hasPhotoLocation(photo);
+              return (
+                <View key={`${photo.uri}-${index}`} style={styles.tile}>
+                  <Image source={{ uri: photo.uri }} style={styles.thumb} accessibilityIgnoresInvertColors />
+                  <View
+                    style={[styles.locationBadge, located ? styles.locationOn : styles.locationOff]}
+                    pointerEvents="none">
+                    <AppIcon name={located ? 'location' : 'help'} color="#FFFFFF" size={10} />
                   </View>
-                )}
-                <Pressable
-                  onPress={() => setPhotos((prev) => prev.filter((_, photoIndex) => photoIndex !== index))}
-                  accessibilityRole="button"
-                  accessibilityLabel={`사진 ${index + 1} 삭제`}
-                  hitSlop={6}
-                  style={styles.remove}>
-                  <AppIcon name="close" color={palette.ink} size={10} />
-                </Pressable>
-              </View>
-            ))}
+                  {index === 0 && (
+                    <View style={styles.cover} pointerEvents="none">
+                      <Text style={styles.coverLabel}>대표</Text>
+                    </View>
+                  )}
+                  <Pressable
+                    onPress={() => setPhotos((prev) => prev.filter((_, photoIndex) => photoIndex !== index))}
+                    accessibilityRole="button"
+                    accessibilityLabel={`사진 ${index + 1} 삭제`}
+                    hitSlop={6}
+                    style={styles.remove}>
+                    <AppIcon name="close" color={palette.ink} size={10} />
+                  </Pressable>
+                </View>
+              );
+            })}
             {photos.length < MAX_PHOTOS && (
               <Pressable
                 onPress={pickPhotos}
@@ -203,6 +263,46 @@ export function StoryEditor({ postId }: { postId?: string }) {
               </Pressable>
             )}
           </ScrollView>
+
+          {photos.length > 0 && (
+            <View style={styles.locationCard}>
+              <View style={styles.locationHead}>
+                <View style={styles.locationTitle}>
+                  <AppIcon name="location" color={palette.ink} size={16} />
+                  <Text style={styles.locationLabel}>위치 정보</Text>
+                </View>
+                <Text style={styles.locationCount}>
+                  {locatedCount} / {photos.length}장 위치 확인
+                </Text>
+              </View>
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${photos.length === 0 ? 0 : (locatedCount / photos.length) * 100}%` },
+                  ]}
+                />
+              </View>
+              {missingPhotos.length > 0 ? (
+                <View style={styles.locationFoot}>
+                  <Text style={styles.locationMissing}>위치 없는 사진 {missingPhotos.length}장</Text>
+                  <Pressable
+                    onPress={() => setPicker('location')}
+                    accessibilityRole="button"
+                    accessibilityLabel="위치 추가하기"
+                    hitSlop={6}
+                    style={({ pressed }) => [styles.locationAdd, pressed && { opacity: 0.6 }]}>
+                    <Text style={styles.locationAddLabel}>위치 추가하기</Text>
+                    <AppIcon name="chevronRight" color={palette.muted} size={14} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Text style={styles.locationDone} numberOfLines={1}>
+                  {place || '모든 사진에 위치가 있어요'}
+                </Text>
+              )}
+            </View>
+          )}
 
           <TextInput
             value={caption}
@@ -218,19 +318,11 @@ export function StoryEditor({ postId }: { postId?: string }) {
 
           <View style={styles.rows}>
             <View style={styles.row}>
-              <View style={styles.rowText}>
-                <Text style={styles.rowLabel}>날짜</Text>
-                <Text style={styles.hint}>달력의 이날 칸에 사진이 보여요</Text>
-              </View>
+              <Text style={styles.rowLabel}>날짜</Text>
               <DateTimeField mode="date" value={date} onChange={setDate} accessibilityLabel="날짜" />
             </View>
             <LinkRow
-              label="위치"
-              value={place || '추가'}
-              onPress={() => setPicker('place')}
-            />
-            <LinkRow
-              label="태그"
+              label="앨범"
               value={tag?.label ?? '선택 안 함'}
               onPress={() => setPicker('tag')}
             />
@@ -262,14 +354,14 @@ export function StoryEditor({ postId }: { postId?: string }) {
           setPicker(null);
         }}
       />
-      <PlaceSheet
-        visible={picker === 'place'}
-        value={place}
+      <LocationAddSheet
+        visible={picker === 'location'}
+        photos={missingPhotos}
+        busy={locating}
         onClose={() => setPicker(null)}
-        onSave={(next) => {
-          setPlace(next);
-          setPicker(null);
-        }}
+        onUseCurrent={useCurrentLocation}
+        onSearch={searchPlace}
+        onSkip={() => setPicker(null)}
       />
       <BucketSheet
         visible={picker === 'bucket'}
@@ -305,58 +397,6 @@ function LinkRow({ label, value, onPress }: { label: string; value: string; onPr
         <AppIcon name="chevronRight" color={palette.muted} size={16} />
       </View>
     </Pressable>
-  );
-}
-
-function PlaceSheet({
-  visible,
-  value,
-  onClose,
-  onSave,
-}: {
-  visible: boolean;
-  value: string;
-  onClose: () => void;
-  onSave: (place: string) => void;
-}) {
-  return (
-    <ContentSheet
-      isPresented={visible}
-      onDismiss={onClose}
-      containerColor={palette.surface}
-      contentPadding={{ top: 0, left: 20, right: 20, bottom: 16 }}>
-      <RNHostView matchContents={{ horizontal: false, vertical: true }}>
-        {visible ? <PlaceForm value={value} onClose={onClose} onSave={onSave} /> : <View />}
-      </RNHostView>
-    </ContentSheet>
-  );
-}
-
-function PlaceForm({
-  value,
-  onClose,
-  onSave,
-}: {
-  value: string;
-  onClose: () => void;
-  onSave: (place: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  return (
-    <View style={styles.sheet}>
-      <SheetHeader title="위치" action="완료" onClose={onClose} onAction={() => onSave(draft.trim())} />
-      <TextInput
-        value={draft}
-        onChangeText={setDraft}
-        placeholder="장소를 입력해 주세요"
-        placeholderTextColor={palette.muted}
-        maxLength={30}
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={() => onSave(draft.trim())}
-        style={styles.placeInput}
-      />
-    </View>
   );
 }
 
@@ -425,37 +465,6 @@ function BucketSheet({
         )}
       </RNHostView>
     </ContentSheet>
-  );
-}
-
-function SheetHeader({
-  title,
-  action,
-  onClose,
-  onAction,
-}: {
-  title: string;
-  action: string;
-  onClose: () => void;
-  onAction: () => void;
-}) {
-  return (
-    <View style={styles.sheetHeader}>
-      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="취소" hitSlop={8} style={styles.sheetSideStart}>
-        <Text style={styles.cancel}>취소</Text>
-      </Pressable>
-      <Text pointerEvents="none" style={styles.headerTitle}>
-        {title}
-      </Text>
-      <Pressable
-        onPress={onAction}
-        accessibilityRole="button"
-        accessibilityLabel={action}
-        hitSlop={8}
-        style={styles.sheetSideEnd}>
-        <Text style={action === '완료' ? styles.save : styles.clearAction}>{action}</Text>
-      </Pressable>
-    </View>
   );
 }
 
@@ -552,6 +561,22 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     color: '#FFFFFF',
   },
+  locationBadge: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    width: 20,
+    height: 20,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationOn: {
+    backgroundColor: palette.green,
+  },
+  locationOff: {
+    backgroundColor: '#8E9493',
+  },
   remove: {
     position: 'absolute',
     top: 6,
@@ -562,6 +587,80 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  locationCard: {
+    padding: 16,
+    borderRadius: 18,
+    backgroundColor: palette.surface,
+    gap: 10,
+  },
+  locationHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  locationTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  locationLabel: {
+    fontSize: 15,
+    fontWeight: '800',
+    lineHeight: 20,
+    letterSpacing: -0.3,
+    color: palette.ink,
+  },
+  locationCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+    letterSpacing: -0.1,
+    color: palette.muted,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: palette.track,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: radius.pill,
+    backgroundColor: palette.green,
+  },
+  locationFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  locationMissing: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.muted,
+  },
+  locationAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  locationAddLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.ink,
+  },
+  locationDone: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.muted,
   },
   addTile: {
     alignItems: 'center',
@@ -605,24 +704,12 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: palette.line,
   },
-  rowText: {
-    flex: 1,
-    gap: 2,
-    paddingVertical: 10,
-  },
   rowLabel: {
     fontSize: 15,
     fontWeight: '700',
     lineHeight: 20,
     letterSpacing: -0.3,
     color: palette.ink,
-  },
-  hint: {
-    fontSize: 12,
-    fontWeight: '400',
-    lineHeight: 16,
-    letterSpacing: -0.1,
-    color: palette.muted,
   },
   valueSide: {
     flex: 1,
@@ -651,18 +738,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     color: palette.accent,
   },
-  sheet: {
-    gap: 16,
-  },
   sheetHeader: {
     height: 48,
-    justifyContent: 'center',
-  },
-  sheetSideStart: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
     justifyContent: 'center',
   },
   sheetSideEnd: {
@@ -678,17 +755,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     letterSpacing: -0.2,
     color: palette.muted,
-  },
-  placeInput: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: radius.md,
-    backgroundColor: palette.bg,
-    fontSize: 15,
-    fontWeight: '500',
-    letterSpacing: -0.2,
-    color: palette.ink,
   },
   bucketList: {
     maxHeight: 360,

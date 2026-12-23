@@ -107,6 +107,14 @@ function RootNavigator() {
         name="story/edit"
         options={{ headerShown: false, contentStyle: { backgroundColor: palette.bg } }}
       />
+      <Stack.Screen
+        name="story/place-search"
+        options={{
+          headerShown: false,
+          presentation: 'modal',
+          contentStyle: { backgroundColor: palette.bg },
+        }}
+      />
       <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
     </Stack>
   );

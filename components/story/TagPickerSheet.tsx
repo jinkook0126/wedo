@@ -71,7 +71,7 @@ function TagPickerBody({
     <View>
       <View style={styles.header}>
         <Text pointerEvents="none" style={styles.title}>
-          태그 선택
+          앨범 선택
         </Text>
         <Pressable
           onPress={() => choose(null)}
@@ -89,7 +89,7 @@ function TagPickerBody({
           ref={inputRef}
           value={query}
           onChangeText={setQuery}
-          placeholder="태그 검색 또는 새로 만들기"
+          placeholder="앨범 검색 또는 새로 만들기"
           placeholderTextColor={palette.muted}
           maxLength={20}
           returnKeyType="done"
@@ -100,12 +100,12 @@ function TagPickerBody({
       <Pressable
         onPress={create}
         accessibilityRole="button"
-        accessibilityLabel="새 태그 만들기"
+        accessibilityLabel="새 앨범 만들기"
         style={({ pressed }) => [styles.create, pressed && { opacity: 0.6 }]}>
         <View style={styles.createIcon}>
           <AppIcon name="plus" color={palette.accent} size={16} />
         </View>
-        <Text style={styles.createLabel}>새 태그 만들기</Text>
+        <Text style={styles.createLabel}>새 앨범 만들기</Text>
       </Pressable>
 
       <ScrollView
