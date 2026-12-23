@@ -57,13 +57,18 @@ export function StoryEditor({ postId }: { postId?: string }) {
   const [bucketId, setBucketId] = useState<string | null>(() => post?.bucketId ?? null);
   const [picker, setPicker] = useState<Picker>(null);
   const [locating, setLocating] = useState(false);
+  const [locationTargets, setLocationTargets] = useState<number[]>([]);
+  const photosRef = useRef(photos);
+  const locationTargetsRef = useRef<number[]>([]);
 
   const tag = tags.find((item) => item.id === tagId);
   const bucket = bucketItems.find((item) => item.id === bucketId);
   const canSave = photos.length > 0;
   const dateKey = toDateKey(date);
   const locatedCount = photos.filter(hasPhotoLocation).length;
-  const missingPhotos = photos.filter((photo) => !hasPhotoLocation(photo));
+  const missingPhotos = photos.flatMap((photo, index) =>
+    hasPhotoLocation(photo) ? [] : [{ photo, index }],
+  );
   const place = storyPlaceFromPhotos(photos, post?.place ?? '');
   const dirty =
     photos.map((photo) => photo.uri).join('|') !== (post?.photos ?? []).join('|') ||
@@ -102,6 +107,10 @@ export function StoryEditor({ postId }: { postId?: string }) {
     return () => subscription.remove();
   }, [dirty, requestClose]);
 
+  useEffect(() => {
+    photosRef.current = photos;
+  }, [photos]);
+
   const pickPhotos = async () => {
     const remaining = MAX_PHOTOS - photos.length;
     if (remaining <= 0) return;
@@ -118,17 +127,62 @@ export function StoryEditor({ postId }: { postId?: string }) {
     setPhotos((prev) => [...prev, ...picked].slice(0, MAX_PHOTOS));
   };
 
-  const applyPlace = (picked: PlacePick) => {
-    setPhotos((prev) =>
-      prev.map((photo) =>
-        hasPhotoLocation(photo)
-          ? photo
-          : { ...photo, latitude: picked.latitude, longitude: picked.longitude, place: picked.name },
-      ),
+  const setTargets = (indexes: number[]) => {
+    locationTargetsRef.current = indexes;
+    setLocationTargets(indexes);
+  };
+
+  const missingIndexes = (list: DraftPhoto[]) =>
+    list.flatMap((photo, index) => (hasPhotoLocation(photo) ? [] : [index]));
+
+  const openLocationSheet = (photoIndex?: number) => {
+    const missing = missingIndexes(photos);
+    if (missing.length === 0) return;
+    const initial =
+      photoIndex != null && missing.includes(photoIndex)
+        ? [photoIndex]
+        : missing.length === 1
+          ? missing
+          : [];
+    setTargets(initial);
+    setPicker('location');
+  };
+
+  const toggleLocationTarget = (index: number) => {
+    setTargets(
+      locationTargetsRef.current.includes(index)
+        ? locationTargetsRef.current.filter((item) => item !== index)
+        : [...locationTargetsRef.current, index],
     );
   };
 
+  const toggleAllLocationTargets = () => {
+    const missing = missingPhotos.map((item) => item.index);
+    setTargets(locationTargets.length === missing.length ? [] : missing);
+  };
+
+  const applyPlace = (picked: PlacePick) => {
+    const targets = new Set(locationTargetsRef.current);
+    if (targets.size === 0) return;
+    const next = photosRef.current.map((photo, index) =>
+      targets.has(index)
+        ? { ...photo, latitude: picked.latitude, longitude: picked.longitude, place: picked.name }
+        : photo,
+    );
+    photosRef.current = next;
+    setPhotos(next);
+    const remaining = missingIndexes(next);
+    if (remaining.length === 0) {
+      setTargets([]);
+      setPicker(null);
+      return;
+    }
+    setTargets(remaining.length === 1 ? remaining : []);
+    setPicker('location');
+  };
+
   const useCurrentLocation = async () => {
+    if (locationTargetsRef.current.length === 0) return;
     setLocating(true);
     try {
       const picked = await currentPlace();
@@ -137,7 +191,6 @@ export function StoryEditor({ postId }: { postId?: string }) {
         return;
       }
       applyPlace(picked);
-      setPicker(null);
     } catch {
       Alert.alert('현재 위치를 가져오지 못했어요');
     } finally {
@@ -146,6 +199,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
   };
 
   const searchPlace = async () => {
+    if (locationTargetsRef.current.length === 0) return;
     setPicker(null);
     const pendingPick = waitForPlacePick();
     router.push('/story/place-search');
@@ -227,7 +281,16 @@ export function StoryEditor({ postId }: { postId?: string }) {
             {photos.map((photo, index) => {
               const located = hasPhotoLocation(photo);
               return (
-                <View key={`${photo.uri}-${index}`} style={styles.tile}>
+                <Pressable
+                  key={`${photo.uri}-${index}`}
+                  onPress={() => {
+                    if (!located) openLocationSheet(index);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    located ? `사진 ${index + 1}` : `사진 ${index + 1}, 위치 추가`
+                  }
+                  style={styles.tile}>
                   <Image source={{ uri: photo.uri }} style={styles.thumb} accessibilityIgnoresInvertColors />
                   <View
                     style={[styles.locationBadge, located ? styles.locationOn : styles.locationOff]}
@@ -247,7 +310,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
                     style={styles.remove}>
                     <AppIcon name="close" color={palette.ink} size={10} />
                   </Pressable>
-                </View>
+                </Pressable>
               );
             })}
             {photos.length < MAX_PHOTOS && (
@@ -287,7 +350,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
                 <View style={styles.locationFoot}>
                   <Text style={styles.locationMissing}>위치 없는 사진 {missingPhotos.length}장</Text>
                   <Pressable
-                    onPress={() => setPicker('location')}
+                    onPress={() => openLocationSheet()}
                     accessibilityRole="button"
                     accessibilityLabel="위치 추가하기"
                     hitSlop={6}
@@ -357,8 +420,11 @@ export function StoryEditor({ postId }: { postId?: string }) {
       <LocationAddSheet
         visible={picker === 'location'}
         photos={missingPhotos}
+        selectedIndexes={locationTargets}
         busy={locating}
         onClose={() => setPicker(null)}
+        onToggle={toggleLocationTarget}
+        onToggleAll={toggleAllLocationTargets}
         onUseCurrent={useCurrentLocation}
         onSearch={searchPlace}
         onSkip={() => setPicker(null)}

@@ -6,11 +6,19 @@ import { ContentSheet } from '@/components/ui/ContentSheet';
 import { palette, radius } from '@/constants/theme';
 import type { DraftPhoto } from '@/lib/photo-location';
 
+export type LocationPhotoItem = {
+  photo: DraftPhoto;
+  index: number;
+};
+
 type Props = {
   visible: boolean;
-  photos: DraftPhoto[];
+  photos: LocationPhotoItem[];
+  selectedIndexes: number[];
   busy?: boolean;
   onClose: () => void;
+  onToggle: (index: number) => void;
+  onToggleAll: () => void;
   onUseCurrent: () => void;
   onSearch: () => void;
   onSkip: () => void;
@@ -19,12 +27,20 @@ type Props = {
 export function LocationAddSheet({
   visible,
   photos,
+  selectedIndexes,
   busy = false,
   onClose,
+  onToggle,
+  onToggleAll,
   onUseCurrent,
   onSearch,
   onSkip,
 }: Props) {
+  const selected = new Set(selectedIndexes);
+  const selectedCount = photos.filter((item) => selected.has(item.index)).length;
+  const allSelected = photos.length > 0 && selectedCount === photos.length;
+  const canApply = selectedCount > 0 && !busy;
+
   return (
     <ContentSheet
       isPresented={visible}
@@ -35,39 +51,73 @@ export function LocationAddSheet({
         {visible ? (
           <View style={styles.sheet}>
             <View style={styles.header}>
-              <Text style={styles.title}>위치 추가가 필요한 사진</Text>
+              <Text style={styles.title}>위치를 넣을 사진 선택</Text>
               <View style={styles.badge}>
-                <Text style={styles.badgeLabel}>{photos.length}장</Text>
+                <Text style={styles.badgeLabel}>
+                  {selectedCount} / {photos.length}장
+                </Text>
               </View>
             </View>
-            <Text style={styles.subtitle}>위치를 추가하면 지도에서 확인할 수 있어요.</Text>
+            <Text style={styles.subtitle}>같은 장소 사진은 여러 장 고른 뒤 위치를 넣으면 돼요.</Text>
+
+            {photos.length > 1 && (
+              <Pressable
+                onPress={onToggleAll}
+                accessibilityRole="button"
+                accessibilityLabel={allSelected ? '사진 선택 해제' : '사진 전체 선택'}
+                hitSlop={6}
+                style={({ pressed }) => [styles.selectAll, pressed && { opacity: 0.6 }]}>
+                <Text style={styles.selectAllLabel}>{allSelected ? '선택 해제' : '전체 선택'}</Text>
+              </Pressable>
+            )}
 
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.thumbs}>
-              {photos.map((photo, index) => (
-                <View key={`${photo.uri}-${index}`} style={styles.thumb}>
-                  <Image source={{ uri: photo.uri }} style={styles.thumbImage} accessibilityIgnoresInvertColors />
-                  <View style={styles.thumbBadge}>
-                    <AppIcon name="help" color="#FFFFFF" size={10} />
-                  </View>
-                </View>
-              ))}
+              {photos.map((item) => {
+                const checked = selected.has(item.index);
+                return (
+                  <Pressable
+                    key={`${item.photo.uri}-${item.index}`}
+                    onPress={() => onToggle(item.index)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    accessibilityLabel={`사진 ${item.index + 1}${checked ? ', 선택됨' : ''}`}
+                    style={({ pressed }) => [
+                      styles.thumb,
+                      checked && styles.thumbSelected,
+                      pressed && { opacity: 0.75 },
+                    ]}>
+                    <Image
+                      source={{ uri: item.photo.uri }}
+                      style={styles.thumbImage}
+                      accessibilityIgnoresInvertColors
+                    />
+                    <View style={[styles.check, checked ? styles.checkOn : styles.checkOff]}>
+                      {checked && <AppIcon name="check" color="#FFFFFF" size={10} />}
+                    </View>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
+
+            {selectedCount === 0 && (
+              <Text style={styles.hint}>위치를 넣을 사진을 먼저 골라 주세요.</Text>
+            )}
 
             <ActionRow
               icon="locate"
               title="현재 위치 사용"
               subtitle="지금 있는 위치를 기준으로 해요"
-              disabled={busy}
+              disabled={!canApply}
               onPress={onUseCurrent}
             />
             <ActionRow
               icon="search"
               title="장소 검색"
               subtitle="지역, 식당, 관광지 등을 검색해요"
-              disabled={busy}
+              disabled={!canApply}
               onPress={onSearch}
             />
 
@@ -106,6 +156,7 @@ function ActionRow({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={title}
+      accessibilityState={{ disabled: Boolean(disabled) }}
       style={({ pressed }) => [styles.action, pressed && { opacity: 0.7 }, disabled && { opacity: 0.5 }]}>
       <View style={styles.actionIcon}>
         <AppIcon name={icon} color={palette.ink} size={18} />
@@ -153,6 +204,16 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     color: palette.muted,
   },
+  selectAll: {
+    alignSelf: 'flex-end',
+  },
+  selectAllLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.ink,
+  },
   thumbs: {
     gap: 8,
     paddingVertical: 4,
@@ -163,21 +224,40 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: palette.line,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  thumbSelected: {
+    borderColor: palette.accent,
   },
   thumbImage: {
     width: '100%',
     height: '100%',
   },
-  thumbBadge: {
+  check: {
     position: 'absolute',
     top: 6,
-    left: 6,
+    right: 6,
     width: 18,
     height: 18,
     borderRadius: radius.pill,
-    backgroundColor: '#8E9493',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  checkOn: {
+    backgroundColor: palette.accent,
+  },
+  checkOff: {
+    backgroundColor: 'rgba(41, 50, 54, 0.35)',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  hint: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    letterSpacing: -0.2,
+    color: palette.muted,
   },
   action: {
     minHeight: 64,
