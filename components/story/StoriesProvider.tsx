@@ -1,105 +1,191 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 
-import { COVER_PHOTO_URI } from '@/constants/sample-data';
+import { useAuth } from '@/components/auth/AuthProvider';
+import type { StoryPost, StoryTag } from '@/constants/story-data';
+import { queryKeys } from '@/lib/query-keys';
 import {
-  CURRENT_USER,
-  initialPosts,
-  initialTags,
-  TAG_COLORS,
-  type StoryPost,
-  type StoryTag,
-} from '@/constants/story-data';
+  createStory,
+  createStoryAlbum,
+  createStoryComment,
+  deleteStory,
+  fetchCommentAuthor,
+  fetchStoryState,
+  mapStoryAlbum,
+  updateStory,
+  type StoryDraftInput,
+  type StoryQueryData,
+} from '@/lib/story';
 
-export type StoryDraft = {
-  photos: string[];
-  caption: string;
-  date: string;
-  place: string;
-  tagId: string | null;
-  bucketId: string | null;
-};
+export type StoryDraft = StoryDraftInput;
 
 type StoriesContextValue = {
   posts: StoryPost[];
   tags: StoryTag[];
-  addPost: (draft: StoryDraft) => string;
-  updatePost: (id: string, draft: StoryDraft) => void;
-  removePost: (id: string) => void;
-  addComment: (id: string, text: string) => void;
-  addTag: (label: string) => string;
+  loading: boolean;
+  error: string | null;
+  reload: () => Promise<void>;
+  addPost: (draft: StoryDraft) => Promise<string>;
+  updatePost: (id: string, draft: StoryDraft) => Promise<void>;
+  removePost: (id: string) => Promise<void>;
+  addComment: (id: string, text: string) => Promise<void>;
+  addTag: (label: string) => Promise<string>;
   touchTag: (id: string) => void;
 };
 
 const StoriesContext = createContext<StoriesContextValue | null>(null);
 
+const EMPTY_STATE: StoryQueryData = { posts: [], tags: [] };
+
 export function StoriesProvider({ children }: { children: ReactNode }) {
-  const [posts, setPosts] = useState(initialPosts);
-  const [tags, setTags] = useState(initialTags);
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
+  const queryClient = useQueryClient();
+  const queryKey = queryKeys.stories(userId ?? '');
 
-  const addPost = (draft: StoryDraft) => {
-    const id = `p${Date.now()}`;
-    setPosts((prev) => [
-      {
-        id,
-        author: CURRENT_USER,
-        avatar: COVER_PHOTO_URI,
-        comments: [],
-        ...draft,
-      },
-      ...prev,
-    ]);
-    return id;
-  };
+  const query = useQuery({
+    queryKey,
+    queryFn: () => fetchStoryState(userId!),
+    enabled: Boolean(userId),
+  });
 
-  const updatePost = (id: string, draft: StoryDraft) => {
-    setPosts((prev) => prev.map((post) => (post.id === id ? { ...post, ...draft } : post)));
-  };
+  const posts = query.data?.posts ?? EMPTY_STATE.posts;
+  const tags = query.data?.tags ?? EMPTY_STATE.tags;
 
-  const removePost = (id: string) => {
-    setPosts((prev) => prev.filter((post) => post.id !== id));
-  };
-
-  const addComment = (id: string, text: string) => {
-    setPosts((prev) =>
-      prev.map((post) =>
-        post.id === id
-          ? {
-              ...post,
-              comments: [
-                ...post.comments,
-                { id: `c${Date.now()}`, author: CURRENT_USER, text, createdAt: new Date().toISOString() },
-              ],
-            }
-          : post,
-      ),
-    );
-  };
-
-  const addTag = (label: string) => {
-    const id = `tag${Date.now()}`;
-    setTags((prev) => [
-      ...prev,
-      {
-        id,
-        label: label.trim(),
-        color: TAG_COLORS[prev.length % TAG_COLORS.length],
-        recent: true,
-        usedAt: Date.now(),
-      },
-    ]);
-    return id;
-  };
-
-  const touchTag = (id: string) => {
-    setTags((prev) => prev.map((tag) => (tag.id === id ? { ...tag, recent: true, usedAt: Date.now() } : tag)));
-  };
-
-  return (
-    <StoriesContext.Provider
-      value={{ posts, tags, addPost, updatePost, removePost, addComment, addTag, touchTag }}>
-      {children}
-    </StoriesContext.Provider>
+  const write = useCallback(
+    (updater: (current: StoryQueryData) => StoryQueryData) => {
+      if (!userId) return;
+      queryClient.setQueryData<StoryQueryData>(queryKeys.stories(userId), (current) =>
+        updater(current ?? EMPTY_STATE),
+      );
+    },
+    [queryClient, userId],
   );
+
+  const reload = useCallback(async () => {
+    if (!userId) return;
+    await query.refetch();
+  }, [query, userId]);
+
+  const addPost = useCallback(
+    async (draft: StoryDraft) => {
+      if (!userId) throw new Error('signed out');
+      const id = await createStory(userId, draft);
+      await Promise.all([
+        query.refetch(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.buckets(userId) }),
+      ]);
+      return id;
+    },
+    [query, queryClient, userId],
+  );
+
+  const updatePost = useCallback(
+    async (id: string, draft: StoryDraft) => {
+      if (!userId) throw new Error('signed out');
+      const current = queryClient.getQueryData<StoryQueryData>(queryKeys.stories(userId));
+      const previous = current?.posts.find((post) => post.id === id);
+      if (!previous) throw new Error('story missing');
+      await updateStory(userId, id, draft, previous);
+      await Promise.all([
+        query.refetch(),
+        queryClient.invalidateQueries({ queryKey: queryKeys.buckets(userId) }),
+      ]);
+    },
+    [query, queryClient, userId],
+  );
+
+  const removePost = useCallback(
+    async (id: string) => {
+      const current = userId ? queryClient.getQueryData<StoryQueryData>(queryKeys.stories(userId)) : undefined;
+      const story = current?.posts.find((post) => post.id === id);
+      if (!story) throw new Error('story missing');
+      await deleteStory(story);
+      if (userId) void queryClient.invalidateQueries({ queryKey: queryKeys.buckets(userId) });
+      write((state) => {
+        const posts = state.posts.filter((post) => post.id !== id);
+        return {
+          posts,
+          tags: state.tags.map((tag) => ({
+            ...tag,
+            recent: posts.some((post) => post.tagId === tag.id),
+          })),
+        };
+      });
+    },
+    [queryClient, userId, write],
+  );
+
+  const addComment = useCallback(
+    async (id: string, text: string) => {
+      if (!userId) throw new Error('signed out');
+      const comment = await createStoryComment(userId, id, text);
+      const author = await fetchCommentAuthor(userId);
+      write((state) => ({
+        ...state,
+        posts: state.posts.map((post) =>
+          post.id === id
+            ? {
+                ...post,
+                comments: [
+                  ...post.comments,
+                  {
+                    id: comment.id,
+                    author: author.nickname,
+                    avatar: author.avatar,
+                    text: comment.body,
+                    createdAt: comment.created_at,
+                  },
+                ],
+              }
+            : post,
+        ),
+      }));
+    },
+    [userId, write],
+  );
+
+  const addTag = useCallback(
+    async (label: string) => {
+      if (!userId) throw new Error('signed out');
+      const album = await createStoryAlbum(userId, label, tags.length);
+      write((state) => ({
+        ...state,
+        tags: [...state.tags, mapStoryAlbum(album, state.posts)],
+      }));
+      return album.id;
+    },
+    [tags.length, userId, write],
+  );
+
+  const touchTag = useCallback(
+    (id: string) => {
+      write((state) => ({
+        ...state,
+        tags: state.tags.map((tag) => (tag.id === id ? { ...tag, recent: true, usedAt: Date.now() } : tag)),
+      }));
+    },
+    [write],
+  );
+
+  const value = useMemo(
+    () => ({
+      posts,
+      tags,
+      loading: Boolean(userId) && query.isLoading,
+      error: query.isError ? '스토리를 불러오지 못했어요' : null,
+      reload,
+      addPost,
+      updatePost,
+      removePost,
+      addComment,
+      addTag,
+      touchTag,
+    }),
+    [addComment, addPost, addTag, posts, query.isError, query.isLoading, reload, removePost, tags, touchTag, updatePost, userId],
+  );
+
+  return <StoriesContext.Provider value={value}>{children}</StoriesContext.Provider>;
 }
 
 export function useStories() {

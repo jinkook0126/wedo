@@ -1,6 +1,6 @@
 import { RNHostView } from '@expo/ui';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type TextInputInstance } from 'react-native';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ContentSheet } from '@/components/ui/ContentSheet';
@@ -64,7 +64,11 @@ function TagPickerBody({
       choose(existing.id);
       return;
     }
-    onChange(addTag(name));
+    void addTag(name)
+      .then((id) => onChange(id))
+      .catch(() => {
+        Alert.alert('앨범을 만들지 못했어요', '잠시 후 다시 시도해 주세요');
+      });
   };
 
   return (

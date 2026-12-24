@@ -1,28 +1,28 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 
 import { AppIcon } from '@/components/ui/AppIcon';
-import type { StoryPost, StoryTag } from '@/constants/story-data';
+import type { StoryPhotoItem, StoryPost, StoryTag } from '@/constants/story-data';
 import { palette, radius, shadow } from '@/constants/theme';
 import { formatMonthDay, fromDateKey } from '@/lib/date';
 
-type Spot = { x: number; y: number };
+const SEOUL: Region = {
+  latitude: 37.5665,
+  longitude: 126.978,
+  latitudeDelta: 0.18,
+  longitudeDelta: 0.18,
+};
 
-const SPOTS: Spot[] = [
-  { x: 0.54, y: 0.36 },
-  { x: 0.7, y: 0.16 },
-  { x: 0.24, y: 0.3 },
-  { x: 0.32, y: 0.56 },
-  { x: 0.74, y: 0.58 },
-  { x: 0.48, y: 0.7 },
-];
-
-type PlaceGroup = {
+type PhotoPin = {
+  id: string;
   place: string;
-  posts: StoryPost[];
+  latitude: number;
+  longitude: number;
   color: string;
-  spot: Spot;
+  posts: StoryPost[];
+  photos: { uri: string; storyId: string }[];
 };
 
 type Props = {
@@ -31,80 +31,175 @@ type Props = {
 };
 
 export function StoryMap({ posts, tags }: Props) {
+  const mapRef = useRef<MapView>(null);
+  const [mapReady, setMapReady] = useState(false);
   const [tagId, setTagId] = useState<string | null>(null);
-  const groups = groupByPlace(posts, tags, tagId);
-  const [selectedPlace, setSelectedPlace] = useState<string | null>(groups[0]?.place ?? null);
-  const selected = groups.find((group) => group.place === selectedPlace) ?? groups[0] ?? null;
+  const pins = useMemo(() => pinsFromPosts(posts, tags, tagId), [posts, tags, tagId]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = pins.find((pin) => pin.id === selectedId) ?? pins[0] ?? null;
+
+  useEffect(() => {
+    if (!mapReady || pins.length === 0) return;
+    const frame = requestAnimationFrame(() => {
+      mapRef.current?.fitToCoordinates(
+        pins.map((pin) => ({ latitude: pin.latitude, longitude: pin.longitude })),
+        {
+          edgePadding: { top: 96, right: 48, bottom: 220, left: 48 },
+          animated: true,
+        },
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mapReady, pins]);
 
   const selectTag = (id: string | null) => {
     setTagId(id);
-    const next = groupByPlace(posts, tags, id);
-    setSelectedPlace(next[0]?.place ?? null);
   };
 
   return (
     <View style={styles.fill}>
-      <View
+      <MapView
+        ref={mapRef}
+        provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
         style={styles.map}
-        accessibilityLabel="지도"
-        accessibilityHint="지도는 아직 연결되지 않았어요. 장소가 있는 스토리만 이 영역에 표시해요">
-        <MapBackdrop />
-        {groups.map((group) => (
-          <PlacePin
-            key={group.place}
-            group={group}
-            selected={group.place === selected?.place}
-            onPress={() => setSelectedPlace(group.place)}
+        initialRegion={regionFor(pins)}
+        onMapReady={() => setMapReady(true)}
+        accessibilityLabel="스토리 지도">
+        {pins.map((pin) => {
+          const selectedPin = pin.id === selected?.id;
+          return (
+            <PhotoMarker
+              key={`${pin.id}:${selectedPin ? 'on' : 'off'}`}
+              pin={pin}
+              selected={selectedPin}
+              onPress={() => setSelectedId(pin.id)}
+            />
+          );
+        })}
+      </MapView>
+      {pins.length === 0 && (
+        <View pointerEvents="none" style={styles.emptyWrap}>
+          <Text style={styles.empty}>
+            {tagId ? '이 앨범으로 표시할 장소가 없어요' : '위치가 있는 사진이 아직 없어요'}
+          </Text>
+        </View>
+      )}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chips}
+        contentContainerStyle={styles.chipRow}>
+        <FilterChip label="전체" selected={tagId === null} onPress={() => selectTag(null)} />
+        {tags.map((tag) => (
+          <FilterChip
+            key={tag.id}
+            label={tag.label}
+            selected={tag.id === tagId}
+            onPress={() => selectTag(tag.id === tagId ? null : tag.id)}
           />
         ))}
-        {groups.length === 0 && (
-          <Text style={styles.empty}>
-            {tagId ? '이 태그로 표시할 장소가 없어요' : '지도에 표시할 장소가 아직 없어요'}
-          </Text>
-        )}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chips}
-          contentContainerStyle={styles.chipRow}>
-          <FilterChip label="전체" selected={tagId === null} onPress={() => selectTag(null)} />
-          {tags.map((tag) => (
-            <FilterChip
-              key={tag.id}
-              label={tag.label}
-              selected={tag.id === tagId}
-              onPress={() => selectTag(tag.id === tagId ? null : tag.id)}
-            />
-          ))}
-        </ScrollView>
-        {selected && <PlaceCard group={selected} />}
-      </View>
+      </ScrollView>
+      {selected && <PlaceCard pin={selected} />}
     </View>
   );
 }
 
-function groupByPlace(posts: StoryPost[], tags: StoryTag[], tagId: string | null): PlaceGroup[] {
-  const placed = posts.filter((post) => post.place.trim().length > 0 && (tagId === null || post.tagId === tagId));
-  const byPlace = new Map<string, StoryPost[]>();
-  for (const post of placed) {
-    const list = byPlace.get(post.place) ?? [];
-    list.push(post);
-    byPlace.set(post.place, list);
+function pinsFromPosts(posts: StoryPost[], tags: StoryTag[], tagId: string | null): PhotoPin[] {
+  const groups = new Map<string, PhotoPin>();
+  for (const post of posts) {
+    if (tagId && post.tagId !== tagId) continue;
+    const located = (post.photoItems ?? []).filter(hasCoordinates);
+    for (const photo of located) {
+      const place = photo.place?.trim() || post.place.trim() || '위치';
+      const key = placeKey(place, photo.latitude, photo.longitude);
+      const current = groups.get(key);
+      const thumb = photo.uri ? { uri: photo.uri, storyId: post.id } : null;
+      if (!current) {
+        groups.set(key, {
+          id: key,
+          place,
+          latitude: photo.latitude,
+          longitude: photo.longitude,
+          color: tags.find((tag) => tag.id === post.tagId)?.color ?? palette.accent,
+          posts: [post],
+          photos: thumb ? [thumb] : [],
+        });
+        continue;
+      }
+      if (!current.posts.some((item) => item.id === post.id)) current.posts.push(post);
+      if (thumb) current.photos.push(thumb);
+    }
   }
-  return [...byPlace.entries()].map(([place, items], index) => {
-    const tag = tags.find((item) => item.id === items[0]?.tagId);
-    const cycle = Math.floor(index / SPOTS.length);
-    const base = SPOTS[index % SPOTS.length];
-    return {
-      place,
-      posts: items,
-      color: tag?.color ?? palette.accent,
-      spot: {
-        x: Math.min(0.86, base.x + cycle * 0.04),
-        y: Math.min(0.72, base.y + cycle * 0.03),
-      },
-    };
-  });
+  return [...groups.values()];
+}
+
+function hasCoordinates(photo: StoryPhotoItem): photo is StoryPhotoItem & { latitude: number; longitude: number } {
+  return photo.latitude != null && photo.longitude != null;
+}
+
+function placeKey(place: string, latitude: number, longitude: number) {
+  return `${place}|${latitude.toFixed(4)}|${longitude.toFixed(4)}`;
+}
+
+function regionFor(pins: PhotoPin[]): Region {
+  if (pins.length === 0) return SEOUL;
+  const latitudes = pins.map((pin) => pin.latitude);
+  const longitudes = pins.map((pin) => pin.longitude);
+  const minLat = Math.min(...latitudes);
+  const maxLat = Math.max(...latitudes);
+  const minLng = Math.min(...longitudes);
+  const maxLng = Math.max(...longitudes);
+  return {
+    latitude: (minLat + maxLat) / 2,
+    longitude: (minLng + maxLng) / 2,
+    latitudeDelta: Math.max(0.02, (maxLat - minLat) * 1.8),
+    longitudeDelta: Math.max(0.02, (maxLng - minLng) * 1.8),
+  };
+}
+
+function PhotoMarker({ pin, selected, onPress }: { pin: PhotoPin; selected: boolean; onPress: () => void }) {
+  const [tracks, setTracks] = useState(true);
+  const cover = pin.photos[0]?.uri;
+  const count = pin.photos.length;
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setTracks(false), 1200);
+    return () => clearTimeout(timeout);
+  }, []);
+
+  return (
+    <Marker
+      coordinate={{ latitude: pin.latitude, longitude: pin.longitude }}
+      tracksViewChanges={tracks}
+      anchor={{ x: 0.5, y: 1 }}
+      stopPropagation
+      onPress={onPress}
+      accessibilityLabel={`${pin.place}, 사진 ${count}장`}>
+      <View collapsable={false} style={styles.markerWrap}>
+        <View style={[styles.marker, selected && styles.markerSelected, { borderColor: pin.color }]}>
+          {cover ? (
+            <Image
+              source={{ uri: cover }}
+              style={styles.markerImage}
+              onLoad={() => setTracks(false)}
+              onError={() => setTracks(false)}
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
+            <View
+              style={[styles.markerDot, { backgroundColor: pin.color }]}
+              onLayout={() => setTracks(false)}
+            />
+          )}
+          {count > 1 && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeLabel}>{count}</Text>
+            </View>
+          )}
+        </View>
+      </View>
+    </Marker>
+  );
 }
 
 function FilterChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
@@ -120,33 +215,12 @@ function FilterChip({ label, selected, onPress }: { label: string; selected: boo
   );
 }
 
-function PlacePin({ group, selected, onPress }: { group: PlaceGroup; selected: boolean; onPress: () => void }) {
-  const count = group.posts.length;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${group.place}, 스토리 ${count}개`}
-      accessibilityState={{ selected }}
-      style={[styles.pin, { left: `${group.spot.x * 100}%`, top: `${group.spot.y * 100}%` }, selected && styles.pinSelected]}>
-      <View style={[styles.pinHalo, selected && styles.pinHaloSelected]}>
-        <View style={[styles.pinFace, { backgroundColor: group.color }, selected && styles.pinFaceSelected]} />
-      </View>
-      {count > 1 && (
-        <View style={styles.badge}>
-          <Text style={styles.badgeLabel}>{count}</Text>
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-function PlaceCard({ group }: { group: PlaceGroup }) {
-  const dates = [...new Set(group.posts.map((post) => post.date))].sort();
+function PlaceCard({ pin }: { pin: PhotoPin }) {
+  const dates = [...new Set(pin.posts.map((post) => post.date))].sort();
   const latest = dates[dates.length - 1];
   const when = latest ? formatMonthDay(fromDateKey(latest)) : '';
-  const meta = `스토리 ${group.posts.length}개${when ? ` · ${when}` : ''}${dates.length > 1 ? ' 외' : ''}`;
-  const thumbs = group.posts.flatMap((post) => post.photos.map((uri) => ({ uri, id: post.id }))).slice(0, 3);
+  const meta = `사진 ${pin.photos.length}장${when ? ` · ${when}` : ''}${dates.length > 1 ? ' 외' : ''}`;
+  const thumbs = pin.photos.slice(0, 3);
   const openStory = (id: string) => router.push({ pathname: '/story/[id]', params: { id } });
 
   return (
@@ -154,14 +228,14 @@ function PlaceCard({ group }: { group: PlaceGroup }) {
       <View style={styles.cardHeader}>
         <View style={styles.cardText}>
           <Text style={styles.place} numberOfLines={1}>
-            {group.place}
+            {pin.place}
           </Text>
           <Text style={styles.meta}>{meta}</Text>
         </View>
         <Pressable
-          onPress={() => openStory(group.posts[0].id)}
+          onPress={() => openStory(pin.posts[0].id)}
           accessibilityRole="button"
-          accessibilityLabel={`${group.place} 스토리 보기`}
+          accessibilityLabel={`${pin.place} 스토리 보기`}
           hitSlop={6}
           style={({ pressed }) => [styles.link, pressed && { opacity: 0.6 }]}>
           <Text style={styles.linkLabel}>스토리 보기</Text>
@@ -172,8 +246,8 @@ function PlaceCard({ group }: { group: PlaceGroup }) {
         <View style={styles.thumbs}>
           {thumbs.map((thumb, index) => (
             <Pressable
-              key={`${thumb.uri}-${index}`}
-              onPress={() => openStory(thumb.id)}
+              key={`${thumb.storyId}-${index}`}
+              onPress={() => openStory(thumb.storyId)}
               accessibilityRole="button"
               accessibilityLabel="스토리 사진"
               style={styles.thumb}>
@@ -186,72 +260,30 @@ function PlaceCard({ group }: { group: PlaceGroup }) {
   );
 }
 
-function MapBackdrop() {
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {[18, 38, 58, 78].map((offset) => (
-        <View key={`v-${offset}`} style={[styles.gridV, { left: `${offset}%` }]} />
-      ))}
-      {[22, 42, 62, 82].map((offset) => (
-        <View key={`h-${offset}`} style={[styles.gridH, { top: `${offset}%` }]} />
-      ))}
-      <View style={[styles.park, { top: '8%', left: '8%', width: 78, height: 68 }]} />
-      <View style={[styles.park, { top: '4%', right: '16%', width: 96, height: 78 }]} />
-      <Text style={styles.parkLabel}>서울숲</Text>
-    </View>
-  );
-}
-
-const PIN = 64;
-
 const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
   map: {
-    flex: 1,
-    marginTop: 4,
-    backgroundColor: '#E7E1D4',
-    overflow: 'hidden',
+    ...StyleSheet.absoluteFill,
   },
-  gridV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
-  },
-  gridH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
-  },
-  park: {
-    position: 'absolute',
-    borderRadius: 8,
-    backgroundColor: '#D5E3D4',
-  },
-  parkLabel: {
-    position: 'absolute',
-    top: '7%',
-    right: '22%',
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-    color: '#8E9A90',
-  },
-  empty: {
+  emptyWrap: {
     position: 'absolute',
     left: 24,
     right: 24,
     top: '46%',
+  },
+  empty: {
     textAlign: 'center',
     fontSize: 14,
     fontWeight: '600',
     letterSpacing: -0.2,
-    color: palette.muted,
+    color: palette.ink,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    overflow: 'hidden',
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   chips: {
     position: 'absolute',
@@ -283,47 +315,38 @@ const styles = StyleSheet.create({
   chipLabelSelected: {
     color: '#FFFFFF',
   },
-  pin: {
-    position: 'absolute',
-    width: PIN,
-    height: PIN,
-    marginLeft: -PIN / 2,
-    marginTop: -PIN / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
+  markerWrap: {
+    paddingTop: 8,
+    paddingRight: 8,
   },
-  pinSelected: {
-    zIndex: 2,
-  },
-  pinHalo: {
-    width: 42,
-    height: 42,
-    borderRadius: radius.pill,
+  marker: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
     borderWidth: 3,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    boxShadow: '0px 6px 14px rgba(35, 45, 40, 0.18)',
+    overflow: 'visible',
+    backgroundColor: palette.surface,
+    boxShadow: '0px 6px 14px rgba(35, 45, 40, 0.22)',
   },
-  pinHaloSelected: {
-    width: 58,
-    height: 58,
-    borderColor: palette.accent,
+  markerSelected: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    borderWidth: 4,
   },
-  pinFace: {
-    width: 30,
-    height: 30,
-    borderRadius: radius.pill,
+  markerImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 13,
   },
-  pinFaceSelected: {
-    width: 40,
-    height: 40,
+  markerDot: {
+    flex: 1,
+    borderRadius: 13,
   },
   badge: {
     position: 'absolute',
-    top: 0,
-    right: 0,
+    top: -6,
+    right: -6,
     minWidth: 18,
     height: 18,
     paddingHorizontal: 4,

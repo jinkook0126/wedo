@@ -36,11 +36,6 @@ export function StoryPostCard({ post, tagLabel, onOpen, onOpenMenu }: Props) {
           accessibilityLabel="스토리 내용 보기"
           style={styles.heading}>
           <Text style={styles.date}>{storyDiaryDate(post.date)}</Text>
-          {post.place ? (
-            <Text style={styles.place} numberOfLines={1}>
-              {post.place}
-            </Text>
-          ) : null}
         </Pressable>
         <View ref={moreRef} collapsable={false}>
           <Pressable
@@ -89,9 +84,6 @@ const styles = StyleSheet.create({
   },
   heading: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 8,
   },
   date: {
     fontSize: 17,
@@ -99,14 +91,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     letterSpacing: -0.3,
     color: palette.ink,
-  },
-  place: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
-    letterSpacing: -0.2,
-    color: palette.muted,
   },
   meta: {
     flexDirection: 'row',

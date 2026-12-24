@@ -13,8 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { palette, radius } from '@/constants/theme';
+import { searchPlaces, type PlaceResult } from '@/lib/google-places';
 import { finishPlacePick } from '@/lib/place-search-session';
-import { searchPlaces, type PlacePick } from '@/lib/photo-location';
 
 type PlaceSearchNavigation = {
   addListener: (event: 'beforeRemove', callback: () => void) => () => void;
@@ -23,11 +23,19 @@ type PlaceSearchNavigation = {
 export default function PlaceSearchScreen() {
   const navigation = useNavigation<PlaceSearchNavigation>();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<PlacePick[]>([]);
+  const [results, setResults] = useState<PlaceResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const picked = useRef(false);
+  const nextPageToken = useRef<string | null>(null);
+  const loadingMoreRef = useRef(false);
   const trimmed = query.trim();
+  const queryRef = useRef(trimmed);
+
+  useEffect(() => {
+    queryRef.current = trimmed;
+  }, [trimmed]);
 
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', () => {
@@ -41,16 +49,21 @@ export default function PlaceSearchScreen() {
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
+      setLoadingMore(false);
+      loadingMoreRef.current = false;
+      nextPageToken.current = null;
       searchPlaces(trimmed)
-        .then((next) => {
+        .then((page) => {
           if (cancelled) return;
-          setResults(next);
-          setError(next.length === 0 ? '검색 결과가 없어요' : '');
+          nextPageToken.current = page.nextPageToken;
+          setResults(page.places);
+          setError(page.places.length === 0 ? '검색 결과가 없어요' : '');
         })
-        .catch(() => {
+        .catch((reason: unknown) => {
           if (cancelled) return;
+          nextPageToken.current = null;
           setResults([]);
-          setError('장소를 검색하지 못했어요');
+          setError(reason instanceof Error && reason.message ? reason.message : '장소를 검색하지 못했어요');
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -62,10 +75,35 @@ export default function PlaceSearchScreen() {
     };
   }, [trimmed]);
 
-  const choose = (place: PlacePick) => {
+  const choose = (place: PlaceResult) => {
     picked.current = true;
     finishPlacePick(place);
     router.back();
+  };
+
+  const loadMore = () => {
+    const token = nextPageToken.current;
+    const requested = trimmed;
+    if (!requested || !token || loading || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    searchPlaces(requested, token)
+      .then((page) => {
+        if (queryRef.current !== requested) return;
+        nextPageToken.current = page.nextPageToken;
+        setResults((prev) => {
+          const seen = new Set(prev.map((item) => item.placeId));
+          return [...prev, ...page.places.filter((item) => !seen.has(item.placeId))];
+        });
+      })
+      .catch(() => {
+        if (queryRef.current === requested) nextPageToken.current = null;
+      })
+      .finally(() => {
+        if (queryRef.current !== requested) return;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
   };
 
   return (
@@ -111,9 +149,19 @@ export default function PlaceSearchScreen() {
       ) : (
         <FlatList
           data={trimmed ? results : []}
-          keyExtractor={(item, index) => `${item.latitude}-${item.longitude}-${index}`}
+          keyExtractor={(item) => item.placeId}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            results.length > 0 ? (
+              <View>
+                {loadingMore ? <ActivityIndicator color={palette.accent} style={styles.more} /> : null}
+                <Text style={styles.attribution}>Google</Text>
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={
             <Text style={styles.empty}>{trimmed ? error || '장소를 검색해 보세요' : '장소를 검색해 보세요'}</Text>
           }
@@ -188,6 +236,9 @@ const styles = StyleSheet.create({
   loading: {
     marginTop: 32,
   },
+  more: {
+    marginTop: 16,
+  },
   list: {
     paddingHorizontal: 20,
     paddingBottom: 24,
@@ -197,6 +248,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 14,
     fontWeight: '600',
+    color: palette.muted,
+  },
+  attribution: {
+    marginTop: 16,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.1,
     color: palette.muted,
   },
   row: {

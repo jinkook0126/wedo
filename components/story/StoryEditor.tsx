@@ -43,14 +43,22 @@ type Picker = 'tag' | 'location' | 'bucket' | null;
 
 export function StoryEditor({ postId }: { postId?: string }) {
   const navigation = useNavigation();
-  const { posts, tags, addPost, updatePost, removePost } = useStories();
+  const { posts, tags, addPost, updatePost, removePost, loading } = useStories();
   const { items: bucketItems } = useBuckets();
   const post = postId ? posts.find((item) => item.id === postId) : undefined;
   const removed = useRef(false);
 
   const [photos, setPhotos] = useState<DraftPhoto[]>(() =>
-    (post?.photos ?? []).map((uri) => ({ uri, place: post?.place || undefined })),
+    (post?.photoItems ?? []).map((photo) => ({
+      uri: photo.uri,
+      storagePath: photo.storagePath,
+      latitude: photo.latitude,
+      longitude: photo.longitude,
+      place: photo.place,
+      locationSource: photo.locationSource,
+    })),
   );
+  const [saving, setSaving] = useState(false);
   const [caption, setCaption] = useState(() => post?.caption ?? '');
   const [date, setDate] = useState(() => (post ? dateFromKey(post.date) : new Date()));
   const [tagId, setTagId] = useState<string | null>(() => post?.tagId ?? null);
@@ -63,7 +71,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
 
   const tag = tags.find((item) => item.id === tagId);
   const bucket = bucketItems.find((item) => item.id === bucketId);
-  const canSave = photos.length > 0;
+  const canSave = photos.length > 0 && !saving;
   const dateKey = toDateKey(date);
   const locatedCount = photos.filter(hasPhotoLocation).length;
   const missingPhotos = photos.flatMap((photo, index) =>
@@ -90,9 +98,9 @@ export function StoryEditor({ postId }: { postId?: string }) {
   }, [dirty]);
 
   useEffect(() => {
-    if (!postId || post || removed.current) return;
+    if (!postId || loading || post || removed.current) return;
     router.back();
-  }, [postId, post]);
+  }, [loading, postId, post]);
 
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !dirty });
@@ -166,7 +174,13 @@ export function StoryEditor({ postId }: { postId?: string }) {
     if (targets.size === 0) return;
     const next = photosRef.current.map((photo, index) =>
       targets.has(index)
-        ? { ...photo, latitude: picked.latitude, longitude: picked.longitude, place: picked.name }
+        ? {
+            ...photo,
+            latitude: picked.latitude,
+            longitude: picked.longitude,
+            place: picked.name,
+            locationSource: 'manual' as const,
+          }
         : photo,
     );
     photosRef.current = next;
@@ -207,19 +221,25 @@ export function StoryEditor({ postId }: { postId?: string }) {
     if (picked) applyPlace(picked);
   };
 
-  const save = () => {
+  const save = async () => {
     if (!canSave) return;
     const draft = {
-      photos: photos.map((photo) => photo.uri),
+      photos,
       caption: caption.trim(),
       date: dateKey,
-      place: place.trim(),
       tagId,
       bucketId,
     };
-    if (post) updatePost(post.id, draft);
-    else addPost(draft);
-    router.back();
+    setSaving(true);
+    try {
+      if (post) await updatePost(post.id, draft);
+      else await addPost(draft);
+      router.back();
+    } catch {
+      Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const confirmDelete = () => {
@@ -231,8 +251,12 @@ export function StoryEditor({ postId }: { postId?: string }) {
         style: 'destructive',
         onPress: () => {
           removed.current = true;
-          removePost(post.id);
-          router.dismissTo('/story');
+          void removePost(post.id)
+            .then(() => router.dismissTo('/story'))
+            .catch(() => {
+              removed.current = false;
+              Alert.alert('삭제하지 못했어요', '잠시 후 다시 시도해 주세요');
+            });
         },
       },
     ]);

@@ -6,9 +6,11 @@ import { Platform } from 'react-native';
 export type DraftPhoto = {
   uri: string;
   assetId?: string | null;
+  storagePath?: string;
   latitude?: number;
   longitude?: number;
   place?: string;
+  locationSource?: 'exif' | 'manual' | 'none';
 };
 
 export type PlacePick = {
@@ -123,7 +125,7 @@ export async function resolvePickedPhoto(asset: ImagePickerAsset): Promise<Draft
   const coords = coordsFromExif(asset.exif ?? undefined) ?? (await coordsFromAsset(asset.assetId));
   if (!coords) return photo;
   const place = (await reversePlaceName(coords.latitude, coords.longitude)) || '위치 확인됨';
-  return { ...photo, ...coords, place };
+  return { ...photo, ...coords, place, locationSource: 'exif' };
 }
 
 export async function currentPlace(): Promise<PlacePick | null> {
@@ -135,39 +137,3 @@ export async function currentPlace(): Promise<PlacePick | null> {
   return { name, address: name, latitude, longitude };
 }
 
-type NominatimResult = {
-  place_id: number;
-  display_name: string;
-  name?: string;
-  lat: string;
-  lon: string;
-};
-
-export async function searchPlaces(query: string): Promise<PlacePick[]> {
-  const q = query.trim();
-  if (!q) return [];
-  const url =
-    'https://nominatim.openstreetmap.org/search?' +
-    new URLSearchParams({
-      q,
-      format: 'jsonv2',
-      addressdetails: '1',
-      limit: '10',
-      'accept-language': 'ko',
-      countrycodes: 'kr',
-    }).toString();
-  const response = await fetch(url, {
-    headers: {
-      Accept: 'application/json',
-      'User-Agent': 'wedo-app/1.0',
-    },
-  });
-  if (!response.ok) throw new Error('장소 검색에 실패했어요');
-  const results = (await response.json()) as NominatimResult[];
-  return results.map((item) => ({
-    name: item.name?.trim() || item.display_name.split(',')[0]?.trim() || q,
-    address: item.display_name,
-    latitude: Number(item.lat),
-    longitude: Number(item.lon),
-  }));
-}

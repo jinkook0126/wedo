@@ -1,17 +1,19 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
   type ViewInstance,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/AppIcon';
 import { commentStamp, storyDetailDate } from '@/constants/story-data';
@@ -23,29 +25,54 @@ import { useStoryMenu } from './StoryActionsMenu';
 import { useStories } from './StoriesProvider';
 
 export function StoryDetail({ postId }: { postId: string }) {
-  const { posts, tags, addComment } = useStories();
+  const { posts, tags, addComment, loading } = useStories();
   const { openMenu, closeMenu } = useStoryMenu();
+  const insets = useSafeAreaInsets();
   const post = posts.find((item) => item.id === postId);
   const tag = tags.find((item) => item.id === post?.tagId);
   const moreRef = useRef<ViewInstance>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const removed = useRef(false);
   const [draft, setDraft] = useState('');
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useEffect(() => {
-    if (post || removed.current) return;
+    if (loading || post || removed.current) return;
     router.back();
-  }, [post]);
+  }, [loading, post]);
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => {
+      setKeyboardOpen(true);
+      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   if (!post) return null;
 
   const meta = [post.place, storyDetailDate(post.date)].filter(Boolean).join(' · ');
   const canSend = draft.trim().length > 0;
 
+  const scrollToComments = () => {
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  };
+
   const submit = () => {
     const text = draft.trim();
     if (!text) return;
-    addComment(post.id, text);
-    setDraft('');
+    void addComment(post.id, text)
+      .then(() => {
+        setDraft('');
+        scrollToComments();
+      })
+      .catch(() => {
+        Alert.alert('댓글을 남기지 못했어요', '잠시 후 다시 시도해 주세요');
+      });
   };
 
   const showMenu = () => {
@@ -63,7 +90,7 @@ export function StoryDetail({ postId }: { postId: string }) {
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
+    <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.nav}>
         <Pressable
           onPress={() => router.back()}
@@ -85,8 +112,9 @@ export function StoryDetail({ postId }: { postId: string }) {
         </View>
       </View>
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView
+          ref={scrollRef}
           onScrollBeginDrag={closeMenu}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -112,7 +140,7 @@ export function StoryDetail({ postId }: { postId: string }) {
                 <Text style={styles.commentHeading}>댓글 {post.comments.length}</Text>
                 {post.comments.map((comment) => (
                   <View key={comment.id} style={styles.comment}>
-                    <PersonAvatar name={comment.author} size={32} />
+                    <PersonAvatar name={comment.author} uri={comment.avatar} size={32} />
                     <View style={styles.commentBody}>
                       <Text style={styles.commentText}>
                         <Text style={styles.commentAuthor}>{comment.author} </Text>
@@ -127,10 +155,11 @@ export function StoryDetail({ postId }: { postId: string }) {
           </View>
         </ScrollView>
 
-        <View style={styles.composer}>
+        <View style={[styles.composer, { paddingBottom: keyboardOpen ? 8 : Math.max(insets.bottom, 8) }]}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
+            onFocus={scrollToComments}
             onSubmitEditing={submit}
             placeholder="댓글을 남겨 보세요"
             placeholderTextColor={palette.muted}
@@ -261,7 +290,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 8,
   },
   input: {
     flex: 1,

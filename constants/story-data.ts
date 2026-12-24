@@ -29,8 +29,18 @@ export const initialTags: StoryTag[] = [
 export type StoryComment = {
   id: string;
   author: string;
+  avatar?: string;
   text: string;
   createdAt: string;
+};
+
+export type StoryPhotoItem = {
+  uri: string;
+  storagePath: string;
+  latitude?: number;
+  longitude?: number;
+  place?: string;
+  locationSource: 'exif' | 'manual' | 'none';
 };
 
 export type StoryPost = {
@@ -40,6 +50,7 @@ export type StoryPost = {
   place: string;
   date: string;
   photos: string[];
+  photoItems?: StoryPhotoItem[];
   caption: string;
   tagId: string | null;
   bucketId: string | null;

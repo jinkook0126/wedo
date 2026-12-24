@@ -92,8 +92,11 @@ export function useStoryMenu() {
                   text: '삭제',
                   style: 'destructive',
                   onPress: () => {
-                    removePost(postId);
-                    options?.onDeleted?.();
+                    void removePost(postId)
+                      .then(() => options?.onDeleted?.())
+                      .catch(() => {
+                        Alert.alert('삭제하지 못했어요', '잠시 후 다시 시도해 주세요');
+                      });
                   },
                 },
               ]);

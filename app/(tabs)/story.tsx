@@ -3,15 +3,19 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAuth } from '@/components/auth/AuthProvider';
 import { MemoTabs } from '@/components/memo/MemoTabs';
 import { useStories } from '@/components/story/StoriesProvider';
 import { useStoryMenu } from '@/components/story/StoryActionsMenu';
+import { StoryEmptyFeed } from '@/components/story/StoryEmptyFeed';
 import { StoryHighlights } from '@/components/story/StoryHighlights';
 import { StoryMap } from '@/components/story/StoryMap';
 import { StoryPostCard } from '@/components/story/StoryPostCard';
 import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { highlightPhotos } from '@/constants/story-data';
 import { palette, spacing, typography } from '@/constants/theme';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
+import { queryKeys } from '@/lib/query-keys';
 
 const TABS = [
   { value: 'feed', label: '피드' },
@@ -21,9 +25,17 @@ const TABS = [
 type StoryTab = (typeof TABS)[number]['value'];
 
 export default function StoryScreen() {
-  const { posts, tags } = useStories();
+  const { posts, tags, loading, error } = useStories();
+  const { session } = useAuth();
   const { openMenu, closeMenu } = useStoryMenu();
   const [tab, setTab] = useState<StoryTab>('feed');
+  useRefreshOnFocus([queryKeys.stories(session?.user.id ?? '')]);
+  const showEmptyFeed = !loading && !error && posts.length === 0;
+
+  const openNewStory = () => {
+    closeMenu();
+    router.push('/story/new');
+  };
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -40,7 +52,7 @@ export default function StoryScreen() {
       {tab === 'feed' ? (
         <ScrollView
           onScrollBeginDrag={closeMenu}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, showEmptyFeed && styles.contentFill]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
           <StoryHighlights
@@ -52,8 +64,12 @@ export default function StoryScreen() {
               router.push({ pathname: '/story/tag/[id]', params: { id } });
             }}
           />
-          {posts.length === 0 ? (
-            <Text style={styles.empty}>아직 기록된 스토리가 없어요</Text>
+          {loading ? (
+            <Text style={styles.empty}>스토리를 불러오는 중이에요</Text>
+          ) : error ? (
+            <Text style={styles.empty}>{error}</Text>
+          ) : showEmptyFeed ? (
+            <StoryEmptyFeed onWrite={openNewStory} />
           ) : (
             posts.map((post) => (
               <StoryPostCard
@@ -75,10 +91,7 @@ export default function StoryScreen() {
       {tab === 'feed' && (
         <FloatingAddButton
           accessibilityLabel="새 스토리"
-          onPress={() => {
-            closeMenu();
-            router.push('/story/new');
-          }}
+          onPress={openNewStory}
         />
       )}
     </SafeAreaView>
@@ -99,6 +112,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.screen,
     paddingBottom: FAB_SIZE + spacing.screen * 2,
     gap: 28,
+  },
+  contentFill: {
+    flexGrow: 1,
   },
   empty: {
     ...typography.body,
