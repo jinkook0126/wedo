@@ -302,9 +302,17 @@ function CubePhoto({
           <Image
             source={{ uri }}
             resizeMode="cover"
+            blurRadius={28}
+            accessibilityIgnoresInvertColors
+            style={size}
+          />
+          <View pointerEvents="none" style={styles.backdrop} />
+          <Image
+            source={{ uri }}
+            resizeMode="contain"
             accessibilityIgnoresInvertColors
             accessibilityLabel={label}
-            style={size}
+            style={[size, styles.photo]}
           />
           <Animated.View pointerEvents="none" style={[styles.shade, maskStyle]} />
         </Animated.View>
@@ -345,6 +353,16 @@ const styles = StyleSheet.create({
   },
   face: {
     backfaceVisibility: 'hidden',
+    backgroundColor: '#000000',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+  },
+  photo: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
   },
   shade: {
     ...StyleSheet.absoluteFill,

@@ -41,13 +41,7 @@ export function StoryMap({ posts, tags }: Props) {
   useEffect(() => {
     if (!mapReady || pins.length === 0) return;
     const frame = requestAnimationFrame(() => {
-      mapRef.current?.fitToCoordinates(
-        pins.map((pin) => ({ latitude: pin.latitude, longitude: pin.longitude })),
-        {
-          edgePadding: { top: 96, right: 48, bottom: 220, left: 48 },
-          animated: true,
-        },
-      );
+      mapRef.current?.animateToRegion(regionFor(pinsForViewport(pins, pins[0] ?? null)), 350);
     });
     return () => cancelAnimationFrame(frame);
   }, [mapReady, pins]);
@@ -62,7 +56,7 @@ export function StoryMap({ posts, tags }: Props) {
         ref={mapRef}
         provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
         style={styles.map}
-        initialRegion={regionFor(pins)}
+        initialRegion={regionFor(pinsForViewport(pins, pins[0] ?? null))}
         onMapReady={() => setMapReady(true)}
         accessibilityLabel="스토리 지도">
         {pins.map((pin) => {
@@ -134,26 +128,75 @@ function pinsFromPosts(posts: StoryPost[], tags: StoryTag[], tagId: string | nul
 }
 
 function hasCoordinates(photo: StoryPhotoItem): photo is StoryPhotoItem & { latitude: number; longitude: number } {
-  return photo.latitude != null && photo.longitude != null;
+  return (
+    photo.latitude != null &&
+    photo.longitude != null &&
+    Number.isFinite(photo.latitude) &&
+    Number.isFinite(photo.longitude) &&
+    Math.abs(photo.latitude) <= 90 &&
+    Math.abs(photo.longitude) <= 180
+  );
 }
 
 function placeKey(place: string, latitude: number, longitude: number) {
   return `${place}|${latitude.toFixed(4)}|${longitude.toFixed(4)}`;
 }
 
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function longitudeDistance(a: number, b: number) {
+  const delta = Math.abs(a - b) % 360;
+  return delta > 180 ? 360 - delta : delta;
+}
+
+function pinsForViewport(pins: PhotoPin[], selected: PhotoPin | null) {
+  if (pins.length === 0) return pins;
+  const region = regionFor(pins);
+  if (region.longitudeDelta <= 40 && region.latitudeDelta <= 30) return pins;
+  const anchor = selected ?? pins[0];
+  const nearby = pins.filter(
+    (pin) => Math.abs(pin.latitude - anchor.latitude) <= 8 && longitudeDistance(pin.longitude, anchor.longitude) <= 8,
+  );
+  return nearby.length > 0 ? nearby : [anchor];
+}
+
+function longitudeBounds(longitudes: number[]) {
+  if (longitudes.length === 1) {
+    return { center: longitudes[0], span: 0 };
+  }
+  const sorted = [...longitudes].sort((a, b) => a - b);
+  let maxGap = -1;
+  let gapIndex = 0;
+  for (let i = 0; i < sorted.length; i += 1) {
+    const next = i === sorted.length - 1 ? sorted[0] + 360 : sorted[i + 1];
+    const gap = next - sorted[i];
+    if (gap > maxGap) {
+      maxGap = gap;
+      gapIndex = i;
+    }
+  }
+  const start = sorted[(gapIndex + 1) % sorted.length];
+  const span = 360 - maxGap;
+  let center = start + span / 2;
+  if (center > 180) center -= 360;
+  return { center, span };
+}
+
 function regionFor(pins: PhotoPin[]): Region {
   if (pins.length === 0) return SEOUL;
   const latitudes = pins.map((pin) => pin.latitude);
-  const longitudes = pins.map((pin) => pin.longitude);
   const minLat = Math.min(...latitudes);
   const maxLat = Math.max(...latitudes);
-  const minLng = Math.min(...longitudes);
-  const maxLng = Math.max(...longitudes);
+  const lng = longitudeBounds(pins.map((pin) => pin.longitude));
+  const latitudeDelta = clamp(Math.max(0.02, (maxLat - minLat) * 1.8), 0.02, 180);
+  const longitudeDelta = clamp(Math.max(0.02, lng.span * 1.8), 0.02, 180);
   return {
-    latitude: (minLat + maxLat) / 2,
-    longitude: (minLng + maxLng) / 2,
-    latitudeDelta: Math.max(0.02, (maxLat - minLat) * 1.8),
-    longitudeDelta: Math.max(0.02, (maxLng - minLng) * 1.8),
+    latitude: clamp((minLat + maxLat) / 2, -90 + latitudeDelta / 2, 90 - latitudeDelta / 2),
+    longitude: clamp(lng.center, -180, 180),
+    latitudeDelta,
+    longitudeDelta,
   };
 }
 
