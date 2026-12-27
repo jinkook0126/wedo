@@ -1,4 +1,5 @@
 import type { BucketItem } from '@/constants/memo-data';
+import { visibleShareUserIds } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
 
 export type BucketRow = {
@@ -47,27 +48,10 @@ export function sortBucketItems(rows: BucketRow[]): BucketRow[] {
   });
 }
 
-export async function visibleBucketUserIds(userId: string) {
-  const { data: membership, error } = await supabase
-    .from('couple_members')
-    .select('couple_id')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!membership?.couple_id) return [userId];
-
-  const { data: members, error: membersError } = await supabase
-    .from('couple_members')
-    .select('user_id')
-    .eq('couple_id', membership.couple_id);
-  if (membersError) throw membersError;
-
-  const ids = (members ?? []).map((member) => member.user_id);
-  return ids.length > 0 ? ids : [userId];
-}
+export { visibleBucketUserIds } from '@/lib/share';
 
 export async function fetchBucketRows(userId: string) {
-  const ownerIds = await visibleBucketUserIds(userId);
+  const ownerIds = await visibleShareUserIds(userId, 'buckets');
   const { data, error } = await supabase
     .from('bucket_items')
     .select(BUCKET_COLUMNS)

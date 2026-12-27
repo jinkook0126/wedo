@@ -6,6 +6,7 @@ import type {
 } from '@/constants/sample-data';
 import type { Tone } from '@/constants/theme';
 import { visibleBucketUserIds } from '@/lib/bucket';
+import { visibleShareUserIds } from '@/lib/share';
 import { eachDay, toDateKey, toTimeKey } from '@/lib/date';
 import { asTone, type DdayRow } from '@/lib/dday';
 import { supabase } from '@/lib/supabase';
@@ -108,11 +109,14 @@ export function groupEventsByDay(events: CalendarEvent[], rows: CalendarEventRow
 }
 
 export async function fetchCalendarState(userId: string) {
-  const ownerIds = await visibleBucketUserIds(userId);
+  const [coupleIds, ownerIds] = await Promise.all([
+    visibleBucketUserIds(userId),
+    visibleShareUserIds(userId, 'calendar'),
+  ]);
   const [{ data, error }, { data: profiles, error: profileError }, { data: ddays, error: ddayError }] =
     await Promise.all([
       supabase.from('calendar_events').select(CALENDAR_EVENT_COLUMNS).in('user_id', ownerIds),
-      supabase.from('profiles').select('user_id, nickname, theme').in('user_id', ownerIds),
+      supabase.from('profiles').select('user_id, nickname, theme').in('user_id', coupleIds),
       supabase.from('ddays').select('id, tone').in('user_id', ownerIds),
     ]);
   if (error) throw error;
@@ -137,7 +141,7 @@ export async function fetchCalendarState(userId: string) {
     members,
     ddays: ddayMap,
     ownerIds,
-    paired: ownerIds.length > 1,
+    paired: coupleIds.length > 1,
   };
 }
 

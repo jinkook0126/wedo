@@ -1,5 +1,6 @@
 import { TAG_COLORS, type StoryComment, type StoryPost, type StoryTag } from '@/constants/story-data';
 import { visibleBucketUserIds } from '@/lib/bucket';
+import { visibleShareUserIds } from '@/lib/share';
 import type { DraftPhoto } from '@/lib/photo-location';
 import { supabase } from '@/lib/supabase';
 
@@ -166,12 +167,15 @@ export function mapStoryAlbum(row: StoryAlbumRow, posts: StoryPost[]): StoryTag 
 }
 
 export async function fetchStoryState(userId: string): Promise<StoryQueryData> {
-  const ownerIds = await visibleBucketUserIds(userId);
+  const [coupleIds, ownerIds] = await Promise.all([
+    visibleBucketUserIds(userId),
+    visibleShareUserIds(userId, 'stories'),
+  ]);
   const [{ data: storyRows, error: storyError }, { data: albumRows, error: albumError }, { data: profiles, error: profileError }] =
     await Promise.all([
       supabase.from('stories').select(STORY_SELECT).in('user_id', ownerIds).order('story_date', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('story_albums').select('id, user_id, label, color, created_at, updated_at').in('user_id', ownerIds),
-      supabase.from('profiles').select('user_id, nickname, avatar_path').in('user_id', ownerIds),
+      supabase.from('profiles').select('user_id, nickname, avatar_path').in('user_id', coupleIds),
     ]);
   if (storyError) throw storyError;
   if (albumError) throw albumError;

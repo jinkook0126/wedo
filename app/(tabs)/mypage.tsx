@@ -22,12 +22,21 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { CoverCropModal } from '@/components/home/CoverCropModal';
+import { InviteShareSheet } from '@/components/home/InviteShareSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, radius, shadow, spacing } from '@/constants/theme';
 import { useProfile } from '@/hooks/useProfile';
 import { signedCoverUrl, uploadCover } from '@/lib/cover';
-import { queryKeys } from '@/lib/query-keys';
+import {
+  connectWithInviteCode,
+  fetchActiveInviteCode,
+  generateInviteCode,
+  partnerNicknameFromConnect,
+  type InviteShareSettings,
+} from '@/lib/invite';
+import { fetchMyShareSettings, updateMyShareSettings } from '@/lib/share';
+import { coupleQueryKeys, queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
 const PARTNER_COLOR = '#C4A882';
@@ -186,6 +195,13 @@ export default function MyPageScreen() {
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [inviteCode, setInviteCode] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [connectShareOpen, setConnectShareOpen] = useState(false);
+  const [settingsShareOpen, setSettingsShareOpen] = useState(false);
+  const [inviteShares, setInviteShares] = useState<InviteShareSettings | null>(null);
+  const [connectShares, setConnectShares] = useState<InviteShareSettings | null>(null);
+  const [settingsShares, setSettingsShares] = useState<InviteShareSettings | null>(null);
   const [editor, setEditor] = useState<Editor>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
   const [coverMenu, setCoverMenu] = useState(false);
@@ -204,7 +220,6 @@ export default function MyPageScreen() {
   const theme = themeOverride ?? (profile && isThemeId(profile.theme) ? profile.theme : 'green');
   const photo =
     photoOverride !== undefined ? photoOverride : (profile?.photoUrl ?? accountPhoto(metadata) ?? null);
-  const inviteCode = profile?.inviteCode ?? '';
   const coverPath = coverOverride ? coverOverride.path : (profile?.coverPath ?? null);
   const coverUri = coverOverride ? coverOverride.uri : (profile?.coverUrl ?? null);
   const [coverSaving, setCoverSaving] = useState(false);
@@ -212,7 +227,14 @@ export default function MyPageScreen() {
   const canConnect = normalizeCode(code).length > 0;
 
   useEffect(() => {
+    let cancelled = false;
+    void fetchActiveInviteCode()
+      .then((invite) => {
+        if (!cancelled && invite) setInviteCode(invite.code);
+      })
+      .catch(() => undefined);
     return () => {
+      cancelled = true;
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
     };
   }, []);
@@ -365,6 +387,30 @@ export default function MyPageScreen() {
     markCopied();
   };
 
+  const loadShareSettings = (onLoaded: (shares: InviteShareSettings) => void) => {
+    const userId = session?.user.id;
+    if (!userId) return;
+    void fetchMyShareSettings(userId)
+      .then(onLoaded)
+      .catch(() => {
+        Alert.alert('공유 설정을 불러오지 못했어요', '잠시 후 다시 시도해 주세요.');
+      });
+  };
+
+  const createInvite = () => {
+    loadShareSettings((shares) => {
+      setInviteShares(shares);
+      setShareOpen(true);
+    });
+  };
+
+  const openShareSettings = () => {
+    loadShareSettings((shares) => {
+      setSettingsShares(shares);
+      setSettingsShareOpen(true);
+    });
+  };
+
   const connect = () => {
     const next = normalizeCode(code);
     if (!next) return;
@@ -372,9 +418,11 @@ export default function MyPageScreen() {
       setCodeError('내 코드는 입력할 수 없어요');
       return;
     }
-    setCode('');
     setCodeError('');
-    setPartnerName('찬준');
+    loadShareSettings((shares) => {
+      setConnectShares(shares);
+      setConnectShareOpen(true);
+    });
   };
 
   const exportData = async () => {
@@ -435,6 +483,7 @@ export default function MyPageScreen() {
             }}
             inviteCode={inviteCode}
             onCopy={copyInvite}
+            onGenerate={createInvite}
             onConnect={connect}
           />
         )}
@@ -458,6 +507,7 @@ export default function MyPageScreen() {
             onPress={() => setCoverMenu(true)}
           />
           <SwitchRow label="알림" value={alarmOn} onValueChange={setAlarmOn} />
+          <Row label="데이터 공유" value="변경" onPress={openShareSettings} />
           {partnerName ? <SinceRow value={since} onChange={setSince} /> : null}
           <Row label="데이터 내보내기" onPress={exportData} last />
         </Group>
@@ -467,6 +517,70 @@ export default function MyPageScreen() {
           <Row label="로그아웃" onPress={confirmLogout} chevron={false} last />
         </Group>
       </ScrollView>
+
+      <InviteShareSheet
+        visible={shareOpen}
+        onClose={() => {
+          setShareOpen(false);
+          setInviteShares(null);
+        }}
+        confirmLabel="초대 코드 생성"
+        pendingLabel="생성 중"
+        errorTitle="초대 코드를 만들지 못했어요"
+        errorMessage="잠시 후 다시 시도해 주세요."
+        initialShares={inviteShares ?? undefined}
+        onConfirm={async (shares) => {
+          const invite = await generateInviteCode(shares);
+          setInviteCode(invite.code);
+          setCopied(false);
+        }}
+      />
+
+      <InviteShareSheet
+        visible={settingsShareOpen}
+        onClose={() => {
+          setSettingsShareOpen(false);
+          setSettingsShares(null);
+        }}
+        confirmLabel="저장"
+        pendingLabel="저장 중"
+        errorTitle="공유 설정을 저장하지 못했어요"
+        errorMessage="잠시 후 다시 시도해 주세요."
+        initialShares={settingsShares ?? undefined}
+        onConfirm={async (shares) => {
+          const userId = session?.user.id;
+          if (!userId) throw new Error('signed out');
+          await updateMyShareSettings(userId, shares);
+          for (const queryKey of coupleQueryKeys(userId)) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }}
+      />
+
+      <InviteShareSheet
+        visible={connectShareOpen}
+        onClose={() => {
+          setConnectShareOpen(false);
+          setConnectShares(null);
+        }}
+        confirmLabel="연결하기"
+        pendingLabel="연결 중"
+        errorTitle="연결하지 못했어요"
+        errorMessage="코드를 다시 확인해 주세요"
+        inlineError
+        initialShares={connectShares ?? undefined}
+        onConfirm={async (shares) => {
+          const data = await connectWithInviteCode(normalizeCode(code), shares);
+          setCode('');
+          setCodeError('');
+          setPartnerName(partnerNicknameFromConnect(data));
+          const userId = session?.user.id;
+          if (!userId) return;
+          for (const queryKey of coupleQueryKeys(userId)) {
+            void queryClient.invalidateQueries({ queryKey });
+          }
+        }}
+      />
 
       <FormSheet visible={photoMenu} onClose={() => setPhotoMenu(false)}>
         <View style={styles.menu}>
@@ -588,6 +702,7 @@ function InviteCard({
   canConnect,
   onChangeCode,
   onCopy,
+  onGenerate,
   onConnect,
   inviteCode,
 }: {
@@ -598,30 +713,44 @@ function InviteCard({
   inviteCode: string;
   onChangeCode: (value: string) => void;
   onCopy: () => void;
+  onGenerate: () => void;
   onConnect: () => void;
 }) {
   return (
     <View style={styles.inviteCard}>
       <View style={styles.inviteIntro}>
         <Text style={styles.inviteTitle}>아직 연결된 상대가 없어요</Text>
-        <Text style={styles.inviteSubtitle}>내 코드를 복사하거나, 받은 코드를 입력해 주세요</Text>
+        <Text style={styles.inviteSubtitle}>초대 코드를 만들거나, 받은 코드를 입력해 주세요</Text>
       </View>
 
-      <View
-        accessible
-        accessibilityLabel={`나의 초대 코드 ${inviteCode}`}
-        style={styles.codePanel}>
-        <Text style={styles.codeKicker}>나의 초대 코드</Text>
-        <Text style={styles.codeValue}>{inviteCode}</Text>
-      </View>
+      {inviteCode ? (
+        <>
+          <View
+            accessible
+            accessibilityLabel={`나의 초대 코드 ${inviteCode}`}
+            style={styles.codePanel}>
+            <Text style={styles.codeKicker}>나의 초대 코드</Text>
+            <Text style={styles.codeValue}>{inviteCode}</Text>
+            <Text style={styles.codeHint}>1시간 동안 유효해요</Text>
+          </View>
 
-      <Pressable
-        onPress={onCopy}
-        accessibilityRole="button"
-        accessibilityLabel={copied ? '초대 코드를 복사했어요' : '초대 코드 복사'}
-        style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}>
-        <Text style={styles.copyLabel}>{copied ? '복사됨' : '복사'}</Text>
-      </Pressable>
+          <Pressable
+            onPress={onCopy}
+            accessibilityRole="button"
+            accessibilityLabel={copied ? '초대 코드를 복사했어요' : '초대 코드 복사'}
+            style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}>
+            <Text style={styles.copyLabel}>{copied ? '복사됨' : '복사'}</Text>
+          </Pressable>
+        </>
+      ) : (
+        <Pressable
+          onPress={onGenerate}
+          accessibilityRole="button"
+          accessibilityLabel="초대 코드 생성"
+          style={({ pressed }) => [styles.generateButton, pressed && styles.pressed]}>
+          <Text style={styles.generateLabel}>초대 코드 생성</Text>
+        </Pressable>
+      )}
 
       <View style={styles.orRow}>
         <View style={styles.orLine} />
@@ -998,6 +1127,24 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     letterSpacing: 1,
     color: palette.accent,
+  },
+  codeHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+    color: palette.muted,
+  },
+  generateButton: {
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: palette.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  generateLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   copyButton: {
     height: 48,

@@ -1,5 +1,6 @@
 import type { Memo } from '@/constants/memo-data';
 import { visibleBucketUserIds } from '@/lib/bucket';
+import { visibleShareUserIds } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
 
 export type MemoRow = {
@@ -62,10 +63,13 @@ export function sortMemoRows(rows: MemoRow[]) {
 }
 
 export async function fetchMemoRows(userId: string) {
-  const ownerIds = await visibleBucketUserIds(userId);
+  const [coupleIds, ownerIds] = await Promise.all([
+    visibleBucketUserIds(userId),
+    visibleShareUserIds(userId, 'memos'),
+  ]);
   const [{ data, error }, { data: profiles, error: profileError }] = await Promise.all([
     supabase.from('memos').select(MEMO_COLUMNS).in('user_id', ownerIds),
-    supabase.from('profiles').select('user_id, nickname').in('user_id', ownerIds),
+    supabase.from('profiles').select('user_id, nickname').in('user_id', coupleIds),
   ]);
   if (error) throw error;
   if (profileError) throw profileError;

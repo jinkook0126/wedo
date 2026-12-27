@@ -32,7 +32,6 @@ export default function HomeScreen() {
         themeColor: profileThemeColor(profileQuery.data.theme),
         photo: profileQuery.data.photoUrl,
         cover: profileQuery.data.coverUrl,
-        inviteCode: profileQuery.data.inviteCode,
         paired: profileQuery.data.paired,
       }
     : null;
@@ -73,7 +72,6 @@ export default function HomeScreen() {
       </ScrollView>
       <CoupleConnectSheet
         visible={connectOpen}
-        inviteCode={profile?.inviteCode ?? ''}
         onClose={() => setConnectOpen(false)}
         onConnected={() => {
           setConnectOpen(false);

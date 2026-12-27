@@ -2,13 +2,20 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { useAuth } from '@/components/auth/AuthProvider';
+import { InviteShareSheet } from '@/components/home/InviteShareSheet';
 import { FormSheet } from '@/components/ui/FormSheet';
 import { palette, radius } from '@/constants/theme';
-import { supabase } from '@/lib/supabase';
+import {
+  connectWithInviteCode,
+  fetchActiveInviteCode,
+  generateInviteCode,
+  type InviteShareSettings,
+} from '@/lib/invite';
+import { fetchMyShareSettings } from '@/lib/share';
 
 type Props = {
   visible: boolean;
-  inviteCode: string;
   onClose: () => void;
   onConnected: () => void;
 };
@@ -17,31 +24,37 @@ function normalizeCode(value: string) {
   return value.replace(/[\s·.\-]/g, '').toUpperCase();
 }
 
-export function CoupleConnectSheet({ visible, inviteCode, onClose, onConnected }: Props) {
+export function CoupleConnectSheet({ visible, onClose, onConnected }: Props) {
   return (
     <FormSheet visible={visible} onClose={onClose}>
-      <ConnectForm inviteCode={inviteCode} onConnected={onConnected} />
+      <ConnectForm onConnected={onConnected} />
     </FormSheet>
   );
 }
 
-function ConnectForm({
-  inviteCode,
-  onConnected,
-}: {
-  inviteCode: string;
-  onConnected: () => void;
-}) {
+function ConnectForm({ onConnected }: { onConnected: () => void }) {
+  const { session } = useAuth();
+  const [inviteCode, setInviteCode] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [connectShareOpen, setConnectShareOpen] = useState(false);
+  const [inviteShares, setInviteShares] = useState<InviteShareSettings | null>(null);
+  const [connectShares, setConnectShares] = useState<InviteShareSettings | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const canConnect = normalizeCode(code).length > 0 && !connecting;
+  const canConnect = normalizeCode(code).length > 0;
   const displayCode = inviteCode.trim();
 
   useEffect(() => {
+    let cancelled = false;
+    void fetchActiveInviteCode()
+      .then((invite) => {
+        if (!cancelled && invite) setInviteCode(invite.code);
+      })
+      .catch(() => undefined);
     return () => {
+      cancelled = true;
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
     };
   }, []);
@@ -54,46 +67,72 @@ function ConnectForm({
     copiedTimer.current = setTimeout(() => setCopied(false), 1600);
   };
 
-  const connect = async () => {
+  const loadShareSettings = (onLoaded: (shares: InviteShareSettings) => void) => {
+    const userId = session?.user.id;
+    if (!userId) return;
+    void fetchMyShareSettings(userId)
+      .then(onLoaded)
+      .catch(() => {
+        setError('공유 설정을 불러오지 못했어요');
+      });
+  };
+
+  const openInviteShare = () => {
+    loadShareSettings((shares) => {
+      setInviteShares(shares);
+      setShareOpen(true);
+    });
+  };
+
+  const openConnectShare = () => {
     const next = normalizeCode(code);
-    if (!next || connecting) return;
+    if (!next) return;
     if (inviteCode && next === normalizeCode(inviteCode)) {
       setError('내 코드는 입력할 수 없어요');
       return;
     }
-
-    setConnecting(true);
     setError('');
-    const { error: connectError } = await supabase.rpc('connect_with_invite_code', { code: next });
-    setConnecting(false);
-    if (connectError) {
-      setError('연결하지 못했어요. 코드를 다시 확인해 주세요');
-      return;
-    }
-    onConnected();
+    loadShareSettings((shares) => {
+      setConnectShares(shares);
+      setConnectShareOpen(true);
+    });
   };
 
   return (
+    <>
     <View style={styles.sheet}>
       <View style={styles.intro}>
         <Text style={styles.title}>커플 연결하기</Text>
-        <Text style={styles.subtitle}>내 코드를 공유하거나, 받은 코드를 입력해 주세요</Text>
+        <Text style={styles.subtitle}>초대 코드를 만들거나, 받은 코드를 입력해 주세요</Text>
       </View>
 
-      <View accessible accessibilityLabel={`내 초대 코드 ${inviteCode}`} style={styles.codePanel}>
-        <Text style={styles.codeKicker}>내 초대 코드</Text>
-        <Text style={styles.codeValue}>{displayCode || '------'}</Text>
-      </View>
+      {displayCode ? (
+        <>
+          <View accessible accessibilityLabel={`내 초대 코드 ${inviteCode}`} style={styles.codePanel}>
+            <Text style={styles.codeKicker}>내 초대 코드</Text>
+            <Text style={styles.codeValue}>{displayCode}</Text>
+            <Text style={styles.codeHint}>1시간 동안 유효해요</Text>
+          </View>
 
-      <Pressable
-        onPress={() => {
-          void copyInvite();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={copied ? '초대 코드를 복사했어요' : '초대 코드 복사'}
-        style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}>
-        <Text style={styles.copyLabel}>{copied ? '복사됨' : '복사'}</Text>
-      </Pressable>
+          <Pressable
+            onPress={() => {
+              void copyInvite();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={copied ? '초대 코드를 복사했어요' : '초대 코드 복사'}
+            style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}>
+            <Text style={styles.copyLabel}>{copied ? '복사됨' : '복사'}</Text>
+          </Pressable>
+        </>
+      ) : (
+        <Pressable
+          onPress={openInviteShare}
+          accessibilityRole="button"
+          accessibilityLabel="초대 코드 생성"
+          style={({ pressed }) => [styles.generateButton, pressed && styles.pressed]}>
+          <Text style={styles.generateLabel}>초대 코드 생성</Text>
+        </Pressable>
+      )}
 
       <View style={styles.orRow}>
         <View style={styles.orLine} />
@@ -107,9 +146,7 @@ function ConnectForm({
           setCode(value);
           if (error) setError('');
         }}
-        onSubmitEditing={() => {
-          void connect();
-        }}
+        onSubmitEditing={openConnectShare}
         placeholder="상대방의 초대 코드 입력"
         placeholderTextColor={palette.muted}
         autoCapitalize="characters"
@@ -122,9 +159,7 @@ function ConnectForm({
       {error ? <Text style={styles.codeError}>{error}</Text> : null}
 
       <Pressable
-        onPress={() => {
-          void connect();
-        }}
+        onPress={openConnectShare}
         disabled={!canConnect}
         accessibilityRole="button"
         accessibilityState={{ disabled: !canConnect }}
@@ -134,11 +169,44 @@ function ConnectForm({
           !canConnect && styles.connectButtonOff,
           pressed && canConnect && styles.pressed,
         ]}>
-        <Text style={[styles.connectLabel, !canConnect && styles.connectLabelOff]}>
-          {connecting ? '연결 중' : '연결하기'}
-        </Text>
+        <Text style={[styles.connectLabel, !canConnect && styles.connectLabelOff]}>연결하기</Text>
       </Pressable>
     </View>
+    <InviteShareSheet
+      visible={shareOpen}
+      onClose={() => {
+        setShareOpen(false);
+        setInviteShares(null);
+      }}
+      confirmLabel="초대 코드 생성"
+      pendingLabel="생성 중"
+      errorTitle="초대 코드를 만들지 못했어요"
+      errorMessage="잠시 후 다시 시도해 주세요."
+      initialShares={inviteShares ?? undefined}
+      onConfirm={async (shares) => {
+        const invite = await generateInviteCode(shares);
+        setInviteCode(invite.code);
+        setCopied(false);
+      }}
+    />
+    <InviteShareSheet
+      visible={connectShareOpen}
+      onClose={() => {
+        setConnectShareOpen(false);
+        setConnectShares(null);
+      }}
+      confirmLabel="연결하기"
+      pendingLabel="연결 중"
+      errorTitle="연결하지 못했어요"
+      errorMessage="코드를 다시 확인해 주세요"
+      inlineError
+      initialShares={connectShares ?? undefined}
+      onConfirm={async (shares) => {
+        await connectWithInviteCode(normalizeCode(code), shares);
+        onConnected();
+      }}
+    />
+    </>
   );
 }
 
@@ -185,6 +253,24 @@ const styles = StyleSheet.create({
     lineHeight: 36,
     letterSpacing: 1,
     color: palette.accent,
+  },
+  codeHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+    color: palette.muted,
+  },
+  generateButton: {
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: palette.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  generateLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   copyButton: {
     height: 48,

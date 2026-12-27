@@ -1,7 +1,7 @@
 import type { DdayAlarm, UpcomingDay } from '@/constants/sample-data';
 import type { Tone } from '@/constants/theme';
 import { daysBetween, fromDateKey, toDateKey } from '@/lib/date';
-import { visibleBucketUserIds } from '@/lib/bucket';
+import { visibleShareUserIds } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
 
 export type DdayRow = {
@@ -56,7 +56,7 @@ export function activePinnedDay(days: UpcomingDay[], exceptId?: string, today = 
 }
 
 export async function fetchDdayState(userId: string) {
-  const ownerIds = await visibleBucketUserIds(userId);
+  const ownerIds = await visibleShareUserIds(userId, 'calendar');
   const { data, error } = await supabase.from('ddays').select(DDAY_COLUMNS).in('user_id', ownerIds);
   if (error) throw error;
   return {

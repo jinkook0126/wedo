@@ -1,5 +1,6 @@
 import type { SharedTodo } from '@/constants/memo-data';
 import { todayStamp, visibleBucketUserIds } from '@/lib/bucket';
+import { visibleShareUserIds } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
 import { themeTone } from '@/lib/todo-due';
 
@@ -58,10 +59,13 @@ export function sortTodoRows(rows: TodoRow[]) {
 }
 
 export async function fetchTodoState(userId: string) {
-  const ownerIds = await visibleBucketUserIds(userId);
+  const [coupleIds, ownerIds] = await Promise.all([
+    visibleBucketUserIds(userId),
+    visibleShareUserIds(userId, 'todos'),
+  ]);
   const [{ data, error }, { data: profiles, error: profileError }] = await Promise.all([
     supabase.from('todos').select(TODO_COLUMNS).in('user_id', ownerIds),
-    supabase.from('profiles').select('user_id, nickname, theme').in('user_id', ownerIds),
+    supabase.from('profiles').select('user_id, nickname, theme').in('user_id', coupleIds),
   ]);
   if (error) throw error;
   if (profileError) throw profileError;
@@ -80,7 +84,7 @@ export async function fetchTodoState(userId: string) {
   return {
     rows: sortTodoRows((data ?? []) as TodoRow[]),
     members,
-    paired: ownerIds.length > 1,
+    paired: coupleIds.length > 1,
   };
 }
 

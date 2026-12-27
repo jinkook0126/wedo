@@ -141,17 +141,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       avatar_path: draft.avatarPath,
     };
 
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const { error } = await supabase.from('profiles').insert(row);
-      if (!error || (error.code === '23505' && `${error.message} ${error.details ?? ''}`.includes('user_id'))) {
-        setMember(true);
-        setMemberReady(true);
-        return;
-      }
-      const detail = `${error.message} ${error.details ?? ''}`;
-      if (error.code === '23505' && detail.includes('invite_code') && attempt < 4) continue;
-      throw error;
+    const { error } = await supabase.from('profiles').insert(row);
+    if (!error || (error.code === '23505' && `${error.message} ${error.details ?? ''}`.includes('user_id'))) {
+      setMember(true);
+      setMemberReady(true);
+      return;
     }
+    throw error;
   }, [session?.user.id]);
 
   return (

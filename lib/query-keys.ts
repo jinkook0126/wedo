@@ -3,6 +3,7 @@ export const queryKeys = {
   buckets: (userId: string) => ['buckets', userId] as const,
   todos: (userId: string) => ['todos', userId] as const,
   profile: (userId: string) => ['profile', userId] as const,
+  invite: (userId: string) => ['invite', userId] as const,
   ddays: (userId: string) => ['ddays', userId] as const,
   calendar: (userId: string) => ['calendar', userId] as const,
   holidays: (years: number[]) => ['holidays', ...years] as const,

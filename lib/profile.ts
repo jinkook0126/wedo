@@ -7,7 +7,6 @@ export type ProfileSnapshot = {
   birthday: string | null;
   avatarPath: string | null;
   coverPath: string | null;
-  inviteCode: string;
   photoUrl: string | null;
   coverUrl: string | null;
   paired: boolean;
@@ -17,7 +16,7 @@ export async function fetchProfileSnapshot(userId: string): Promise<ProfileSnaps
   const [{ data: row, error }, { data: membership, error: memberError }] = await Promise.all([
     supabase
       .from('profiles')
-      .select('nickname, theme, birthday, avatar_path, cover_path, invite_code')
+      .select('nickname, theme, birthday, avatar_path, cover_path')
       .eq('user_id', userId)
       .maybeSingle(),
     supabase.from('couple_members').select('couple_id').eq('user_id', userId).maybeSingle(),
@@ -38,7 +37,6 @@ export async function fetchProfileSnapshot(userId: string): Promise<ProfileSnaps
     birthday: row?.birthday ?? null,
     avatarPath: row?.avatar_path ?? null,
     coverPath: row?.cover_path ?? null,
-    inviteCode: row?.invite_code ?? '',
     photoUrl,
     coverUrl,
     paired: Boolean(membership?.couple_id),
