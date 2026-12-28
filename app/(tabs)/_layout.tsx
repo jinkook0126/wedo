@@ -23,6 +23,7 @@ export default function TabLayout() {
     <DaysProvider>
       <CalendarEventsProvider>
       <Tabs
+        detachInactiveScreens={false}
         screenOptions={{
           headerShown: false,
           tabBarShowLabel: false,

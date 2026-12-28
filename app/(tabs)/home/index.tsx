@@ -33,6 +33,9 @@ export default function HomeScreen() {
         photo: profileQuery.data.photoUrl,
         cover: profileQuery.data.coverUrl,
         paired: profileQuery.data.paired,
+        partnerName: profileQuery.data.partner?.nickname.trim() || '상대',
+        partnerPhoto: profileQuery.data.partner?.photoUrl ?? null,
+        partnerThemeColor: profileThemeColor(profileQuery.data.partner?.theme),
       }
     : null;
 
@@ -52,8 +55,12 @@ export default function HomeScreen() {
         <View style={styles.sheet}>
           {profile?.paired ? (
             <CoupleSummary
-              leftName={couple.leftName}
-              rightName={couple.rightName}
+              leftName={profile.nickname}
+              rightName={profile.partnerName}
+              leftPhoto={profile.photo}
+              rightPhoto={profile.partnerPhoto}
+              leftColor={profile.themeColor}
+              rightColor={profile.partnerThemeColor}
               startDate={couple.startDate}
             />
           ) : profile ? (

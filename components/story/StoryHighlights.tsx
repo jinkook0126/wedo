@@ -57,17 +57,28 @@ function AlbumCover({ photos }: { photos: string[] }) {
   return (
     <View style={styles.cover}>
       {back ? (
-        <Image source={{ uri: back }} accessibilityIgnoresInvertColors style={[styles.photo, styles.back]} />
+        <Image
+          source={{ uri: back }}
+          fadeDuration={0}
+          accessibilityIgnoresInvertColors
+          style={[styles.photo, styles.back]}
+        />
       ) : null}
       {mid ? (
         <Image
           source={{ uri: mid }}
+          fadeDuration={0}
           accessibilityIgnoresInvertColors
           style={[styles.photo, back ? styles.mid : styles.back]}
         />
       ) : null}
       {front ? (
-        <Image source={{ uri: front }} accessibilityIgnoresInvertColors style={[styles.photo, styles.front]} />
+        <Image
+          source={{ uri: front }}
+          fadeDuration={0}
+          accessibilityIgnoresInvertColors
+          style={[styles.photo, styles.front]}
+        />
       ) : null}
     </View>
   );

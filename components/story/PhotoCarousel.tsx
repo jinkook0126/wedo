@@ -40,15 +40,16 @@ export function PhotoCarousel({ photos, onPressPhoto, rounded = true }: Props) {
             const image = (
               <Image
                 source={{ uri }}
+                fadeDuration={0}
                 accessibilityIgnoresInvertColors
                 accessibilityLabel={`사진 ${i + 1}`}
                 style={[styles.photo, { width }]}
               />
             );
-            if (!onPressPhoto) return <View key={`${uri}-${i}`}>{image}</View>;
+            if (!onPressPhoto) return <View key={i}>{image}</View>;
             return (
               <Pressable
-                key={`${uri}-${i}`}
+                key={i}
                 onPress={onPressPhoto}
                 accessibilityRole="button"
                 accessibilityLabel="스토리 보기">
@@ -67,7 +68,7 @@ export function PhotoCarousel({ photos, onPressPhoto, rounded = true }: Props) {
         {photos.length > 1 && (
           <View style={styles.dots} pointerEvents="none">
             {photos.map((uri, i) => (
-              <View key={`${uri}-${i}`} style={[styles.dot, i === index && styles.dotActive]} />
+              <View key={i} style={[styles.dot, i === index && styles.dotActive]} />
             ))}
           </View>
         )}

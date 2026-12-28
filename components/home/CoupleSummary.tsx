@@ -1,15 +1,17 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { PersonAvatar } from '@/components/story/PersonAvatar';
+import { ThemedAvatar } from '@/components/home/ThemedAvatar';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { palette } from '@/constants/theme';
 import { daysBetween } from '@/lib/date';
 
-const AVATAR_SIZE = 36;
-
 type Props = {
   leftName: string;
   rightName: string;
+  leftPhoto?: string | null;
+  rightPhoto?: string | null;
+  leftColor: string;
+  rightColor: string;
   startDate: Date;
   today?: Date;
 };
@@ -27,7 +29,16 @@ function formatTogether(start: Date, today: Date) {
   return days > 0 ? `D+${count}` : `D-${count}`;
 }
 
-export function CoupleSummary({ leftName, rightName, startDate, today = new Date() }: Props) {
+export function CoupleSummary({
+  leftName,
+  rightName,
+  leftPhoto,
+  rightPhoto,
+  leftColor,
+  rightColor,
+  startDate,
+  today = new Date(),
+}: Props) {
   const since = formatSince(startDate);
   const together = formatTogether(startDate, today);
 
@@ -37,9 +48,9 @@ export function CoupleSummary({ leftName, rightName, startDate, today = new Date
       accessible
       accessibilityLabel={`${leftName}, ${rightName}, ${since}, ${together}`}>
       <View style={styles.avatars}>
-        <PersonAvatar name={leftName} size={AVATAR_SIZE} />
+        <ThemedAvatar uri={leftPhoto} color={leftColor} />
         <View style={styles.avatarOverlap}>
-          <PersonAvatar name={rightName} size={AVATAR_SIZE} />
+          <ThemedAvatar uri={rightPhoto} color={rightColor} />
         </View>
       </View>
       <View style={styles.text}>
@@ -66,7 +77,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   avatarOverlap: {
-    marginLeft: -12,
+    marginLeft: -14,
+    zIndex: 1,
   },
   text: {
     flex: 1,

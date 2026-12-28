@@ -2,6 +2,7 @@ import { TAG_COLORS, type StoryComment, type StoryPost, type StoryTag } from '@/
 import { visibleBucketUserIds } from '@/lib/bucket';
 import { visibleShareUserIds } from '@/lib/share';
 import type { DraftPhoto } from '@/lib/photo-location';
+import { readCachedSignedUrl, writeCachedSignedUrl } from '@/lib/signed-url';
 import { supabase } from '@/lib/supabase';
 
 const SIGNED_URL_TTL = 60 * 60;
@@ -86,12 +87,21 @@ function locationSourceOf(photo: DraftPhoto): StoryPhotoRow['location_source'] {
 async function signedStoryUrls(paths: string[]) {
   const unique = [...new Set(paths.filter(Boolean))];
   const urls = new Map<string, string>();
-  if (unique.length === 0) return urls;
+  const missing: string[] = [];
+  for (const path of unique) {
+    const cached = readCachedSignedUrl(STORY_BUCKET, path);
+    if (cached) urls.set(path, cached);
+    else missing.push(path);
+  }
+  if (missing.length === 0) return urls;
 
-  const { data, error } = await supabase.storage.from(STORY_BUCKET).createSignedUrls(unique, SIGNED_URL_TTL);
+  const { data, error } = await supabase.storage.from(STORY_BUCKET).createSignedUrls(missing, SIGNED_URL_TTL);
   if (error) throw error;
   for (const item of data ?? []) {
-    if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    if (item.path && item.signedUrl) {
+      urls.set(item.path, item.signedUrl);
+      writeCachedSignedUrl(STORY_BUCKET, item.path, item.signedUrl, SIGNED_URL_TTL);
+    }
   }
   return urls;
 }
@@ -101,8 +111,16 @@ async function signedAvatarUrls(paths: string[]) {
   const urls = new Map<string, string>();
   await Promise.all(
     unique.map(async (path) => {
+      const cached = readCachedSignedUrl('avatars', path);
+      if (cached) {
+        urls.set(path, cached);
+        return;
+      }
       const signed = await supabase.storage.from('avatars').createSignedUrl(path, SIGNED_URL_TTL);
-      if (signed.data?.signedUrl) urls.set(path, signed.data.signedUrl);
+      if (signed.data?.signedUrl) {
+        urls.set(path, signed.data.signedUrl);
+        writeCachedSignedUrl('avatars', path, signed.data.signedUrl, SIGNED_URL_TTL);
+      }
     }),
   );
   return urls;

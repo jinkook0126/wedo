@@ -1,10 +1,8 @@
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { HOME_AVATAR_RING, ThemedAvatar } from '@/components/home/ThemedAvatar';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { palette, radius } from '@/constants/theme';
-
-const AVATAR_SIZE = 36;
-const RING_SIZE = 42;
 
 type Props = {
   nickname: string;
@@ -17,16 +15,11 @@ export function SoloSummary({ nickname, photo, themeColor, onConnect }: Props) {
   return (
     <View style={styles.row}>
       <View style={styles.people}>
-        <View
-          accessible
+        <ThemedAvatar
+          uri={photo}
+          color={themeColor}
           accessibilityLabel={`${nickname} 프로필`}
-          style={[styles.ring, { borderColor: themeColor }]}>
-          {photo ? (
-            <Image source={{ uri: photo }} accessibilityIgnoresInvertColors style={styles.photo} />
-          ) : (
-            <View style={[styles.photo, { backgroundColor: themeColor }]} />
-          )}
-        </View>
+        />
         <Pressable
           onPress={onConnect}
           accessibilityRole="button"
@@ -64,25 +57,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minWidth: 0,
   },
-  ring: {
-    width: RING_SIZE,
-    height: RING_SIZE,
-    borderRadius: RING_SIZE / 2,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: palette.bg,
-  },
-  photo: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
-  },
   plus: {
-    width: RING_SIZE,
-    height: RING_SIZE,
+    width: HOME_AVATAR_RING,
+    height: HOME_AVATAR_RING,
     marginLeft: -10,
-    borderRadius: RING_SIZE / 2,
+    borderRadius: HOME_AVATAR_RING / 2,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: '#C9C4BB',
