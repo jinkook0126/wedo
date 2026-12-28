@@ -25,21 +25,19 @@ import { CoverCropModal } from '@/components/home/CoverCropModal';
 import { InviteShareSheet } from '@/components/home/InviteShareSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
-import { palette, radius, shadow, spacing } from '@/constants/theme';
+import { palette, profileThemeColor, radius, shadow, spacing } from '@/constants/theme';
 import { useProfile } from '@/hooks/useProfile';
+import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { signedCoverUrl, uploadCover } from '@/lib/cover';
 import {
   connectWithInviteCode,
   fetchActiveInviteCode,
   generateInviteCode,
-  partnerNicknameFromConnect,
   type InviteShareSettings,
 } from '@/lib/invite';
 import { fetchMyShareSettings, updateMyShareSettings } from '@/lib/share';
 import { coupleQueryKeys, queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
-
-const PARTNER_COLOR = '#C4A882';
 
 const AVATAR_TYPES: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -191,7 +189,6 @@ export default function MyPageScreen() {
   const [since, setSince] = useState(() => new Date(2023, 7, 22));
   const [alarmOn, setAlarmOn] = useState(true);
   const [themeOverride, setThemeOverride] = useState<ThemeId | null>(null);
-  const [partnerName, setPartnerName] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -210,6 +207,10 @@ export default function MyPageScreen() {
   );
   const [cropUri, setCropUri] = useState<string | null>(null);
   const profile = profileQuery.data;
+  const paired = Boolean(profile?.paired);
+  const partnerName = paired ? profile?.partner?.nickname.trim() || '상대' : null;
+  const partnerPhoto = profile?.partner?.photoUrl ?? null;
+  const partnerColor = profileThemeColor(profile?.partner?.theme);
   const nickname = nicknameOverride ?? (profile?.nickname || accountName(metadata) || '나');
   const birthday =
     birthdayOverride !== undefined
@@ -225,6 +226,7 @@ export default function MyPageScreen() {
   const [coverSaving, setCoverSaving] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canConnect = normalizeCode(code).length > 0;
+  useRefreshOnFocus(session?.user.id ? [queryKeys.profile(session.user.id)] : []);
 
   useEffect(() => {
     let cancelled = false;
@@ -470,8 +472,8 @@ export default function MyPageScreen() {
           onPickPhoto={() => setPhotoMenu(true)}
         />
         {partnerName ? (
-          <PartnerCard name={partnerName} />
-        ) : (
+          <PartnerCard name={partnerName} color={partnerColor} photo={partnerPhoto} />
+        ) : profileQuery.isLoading ? null : (
           <InviteCard
             code={code}
             error={codeError}
@@ -570,15 +572,14 @@ export default function MyPageScreen() {
         inlineError
         initialShares={connectShares ?? undefined}
         onConfirm={async (shares) => {
-          const data = await connectWithInviteCode(normalizeCode(code), shares);
+          await connectWithInviteCode(normalizeCode(code), shares);
           setCode('');
           setCodeError('');
-          setPartnerName(partnerNicknameFromConnect(data));
           const userId = session?.user.id;
           if (!userId) return;
-          for (const queryKey of coupleQueryKeys(userId)) {
-            void queryClient.invalidateQueries({ queryKey });
-          }
+          await Promise.all(
+            coupleQueryKeys(userId).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+          );
         }}
       />
 
@@ -683,10 +684,10 @@ function ProfileHeader({
   );
 }
 
-function PartnerCard({ name }: { name: string }) {
+function PartnerCard({ name, color, photo }: { name: string; color: string; photo: string | null }) {
   return (
     <View accessible accessibilityLabel={`${name}, 연결됨`} style={styles.partnerCard}>
-      <Avatar size={44} color={PARTNER_COLOR} />
+      <Avatar size={44} color={color} uri={photo} />
       <View style={styles.partnerText}>
         <Text style={styles.partnerName}>{name}</Text>
         <Text style={styles.partnerStatus}>연결됨</Text>
