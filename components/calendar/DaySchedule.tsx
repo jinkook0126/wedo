@@ -98,7 +98,7 @@ export function DaySchedule({
               index > 0 && styles.divider,
               pressed && styles.pressed,
             ]}>
-            <View style={[styles.bar, { backgroundColor: toneColors[event.tone].fg }]} />
+            <View style={[styles.bar, { backgroundColor: (event.assigneeTone ?? toneColors[event.tone]).fg }]} />
             <View style={styles.details}>
               <Text style={typography.body}>{event.title}</Text>
               <Text style={styles.time}>{describeEvent(event)}</Text>

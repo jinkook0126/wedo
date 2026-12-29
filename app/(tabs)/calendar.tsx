@@ -15,7 +15,7 @@ import { FAB_SIZE, FloatingAddButton } from '@/components/ui/FloatingAddButton';
 import { useOverlayHost } from '@/components/ui/OverlayHost';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
-import { palette, radius, shadow, spacing, typography } from '@/constants/theme';
+import { palette, radius, shadow, spacing, toneColors, typography } from '@/constants/theme';
 import { useBirthdays } from '@/hooks/useBirthdays';
 import { useHolidays } from '@/hooks/useHolidays';
 import { useCoupleDate } from '@/hooks/useCoupleDate';
@@ -25,6 +25,7 @@ import { celebrationsForYears } from '@/lib/celebrations';
 import { isSameDay, toDateKey } from '@/lib/date';
 import { yearsForMonth } from '@/lib/holiday';
 import { queryKeys } from '@/lib/query-keys';
+import { themeTone } from '@/lib/todo-due';
 
 function startOfToday() {
   const now = new Date();
@@ -258,6 +259,7 @@ export default function CalendarScreen() {
           <View style={styles.filters}>
             {filters.map((option) => {
               const selected = option === activeFilter;
+              const tone = option === '함께' ? toneColors.accent : themeTone(option === selfName ? self?.theme : partner?.theme);
               return (
                 <Pressable
                   key={option}
@@ -265,8 +267,8 @@ export default function CalendarScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   accessibilityLabel={`${option} 일정`}
-                  style={[styles.chip, selected && styles.chipSelected]}>
-                  <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
+                  style={[styles.chip, selected && { backgroundColor: tone.bg, borderColor: tone.fg }]}>
+                  <Text style={[styles.chipLabel, selected && { color: tone.fg }]}>{option}</Text>
                 </Pressable>
               );
             })}
@@ -372,19 +374,12 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     backgroundColor: palette.surface,
   },
-  chipSelected: {
-    borderColor: palette.accent,
-    backgroundColor: palette.soft,
-  },
   chipLabel: {
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 18,
     letterSpacing: -0.2,
     color: palette.ink,
-  },
-  chipLabelSelected: {
-    color: palette.accent,
   },
   nav: {
     flexDirection: 'row',

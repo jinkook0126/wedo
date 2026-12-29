@@ -4,7 +4,7 @@ import type {
   EventAlarm,
   EventRepeat,
 } from '@/constants/sample-data';
-import type { Tone } from '@/constants/theme';
+
 import { visibleBucketUserIds } from '@/lib/bucket';
 import { visibleShareUserIds } from '@/lib/share';
 import { eachDay, toDateKey, toTimeKey } from '@/lib/date';
@@ -12,6 +12,7 @@ import { asTone, type DdayRow } from '@/lib/dday';
 import { supabase } from '@/lib/supabase';
 import type { TodoMember } from '@/lib/todo';
 import { assigneeLabel } from '@/lib/todo';
+import { themeTone } from '@/lib/todo-due';
 
 export type CalendarEventRow = {
   id: string;
@@ -53,11 +54,6 @@ function asEventRepeat(value: string): EventRepeat {
   return EVENT_REPEATS.includes(value as EventRepeat) ? (value as EventRepeat) : 'none';
 }
 
-function memberTone(member: TodoMember | undefined): Tone {
-  if (member?.theme === 'green' || member?.theme === 'blue') return member.theme;
-  return 'accent';
-}
-
 export function mapCalendarEvent(
   row: CalendarEventRow,
   members: Map<string, TodoMember>,
@@ -73,7 +69,8 @@ export function mapCalendarEvent(
   return {
     id: row.id,
     title: row.title,
-    tone: dday ? asTone(dday.tone) : memberTone(member),
+    tone: dday ? asTone(dday.tone) : 'accent',
+    assigneeTone: !dday && member ? themeTone(member.theme) : undefined,
     time: row.all_day ? undefined : toTimeKey(start),
     endTime: row.all_day ? undefined : toTimeKey(end),
     span: startKey !== endKey ? { start: startKey, end: endKey } : undefined,

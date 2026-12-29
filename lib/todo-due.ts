@@ -1,4 +1,4 @@
-import { palette, profileThemeColor, toneColors } from '@/constants/theme';
+import { profileThemeColor, toneColors } from '@/constants/theme';
 import { daysBetween, formatMonthDay, formatShortDate, fromDateKey } from '@/lib/date';
 
 export type DueChoice = 'today' | 'tomorrow' | 'date' | 'none';
@@ -44,15 +44,10 @@ export function compareByDueDate(a: { dueDate?: string }, b: { dueDate?: string 
 }
 
 export function themeTone(theme: string | null | undefined) {
-  if (theme === 'green') return toneColors.green;
-  if (theme === 'blue') return toneColors.blue;
-  return { fg: profileThemeColor(theme), bg: palette.soft };
+  const fg = profileThemeColor(theme);
+  return { fg, bg: `${fg}20` };
 }
 
 export function assigneeTone(name: string, tone?: { fg: string; bg: string }) {
-  if (name === '함께') return { fg: palette.accent, bg: palette.soft };
-  if (tone) return tone;
-  if (name === '지현') return toneColors.green;
-  if (name === '진국') return toneColors.blue;
-  return toneColors.blue;
+  return tone ?? (name === '함께' ? toneColors.accent : themeTone(null));
 }

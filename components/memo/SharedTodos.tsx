@@ -6,9 +6,9 @@ import { EmptyList } from '@/components/memo/EmptyList';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Checkbox } from '@/components/ui/Checkbox';
 import type { SharedTodo } from '@/constants/memo-data';
-import { palette, radius, shadow } from '@/constants/theme';
+import { palette, radius, shadow, toneColors } from '@/constants/theme';
 import type { TodoMember } from '@/lib/todo';
-import { assigneeTone, compareByDueDate, dueListLabel } from '@/lib/todo-due';
+import { assigneeTone, compareByDueDate, dueListLabel, themeTone } from '@/lib/todo-due';
 
 const DESTRUCTIVE = '#E15B4A';
 
@@ -36,7 +36,10 @@ export function SharedTodos({
   onClearDone,
 }: Props) {
   const filters = paired
-    ? [{ id: 'shared', label: '함께' }, ...members.map(({ userId, nickname }) => ({ id: userId, label: nickname }))]
+    ? [
+        { id: 'shared', label: '함께', tone: toneColors.accent },
+        ...members.map(({ userId, nickname, theme }) => ({ id: userId, label: nickname, tone: themeTone(theme) })),
+      ]
     : [];
   const [filter, setFilter] = useState<string | null>(null);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -65,7 +68,7 @@ export function SharedTodos({
     <View style={styles.container}>
       {filters.length > 1 ? (
         <View style={styles.filters}>
-          {filters.map(({ id, label }) => {
+          {filters.map(({ id, label, tone }) => {
             const selected = id === activeFilter;
             return (
               <Pressable
@@ -74,8 +77,8 @@ export function SharedTodos({
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 accessibilityLabel={`${label} 할 일`}
-                style={[styles.chip, selected && styles.chipSelected]}>
-                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{label}</Text>
+                style={[styles.chip, selected && { backgroundColor: tone.bg, borderColor: tone.fg }]}>
+                <Text style={[styles.chipLabel, selected && { color: tone.fg }]}>{label}</Text>
               </Pressable>
             );
           })}
@@ -218,13 +221,11 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
     borderRadius: radius.pill,
     backgroundColor: palette.surface,
     boxShadow: shadow.card,
-  },
-  chipSelected: {
-    backgroundColor: palette.ink,
-    boxShadow: 'none',
   },
   chipLabel: {
     fontSize: 13,
@@ -232,9 +233,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     letterSpacing: -0.2,
     color: palette.ink,
-  },
-  chipLabelSelected: {
-    color: '#FFFFFF',
   },
   emptyFilter: {
     paddingVertical: 28,

@@ -57,6 +57,11 @@ export const profileThemes = [
   { id: 'purple', label: '보라', color: '#8B78B4' },
   { id: 'gold', label: '노랑', color: '#C9A04A' },
   { id: 'teal', label: '청록', color: '#4A9A96' },
+  { id: 'rose', label: '장미', color: '#C45178' },
+  { id: 'orange', label: '주황', color: '#BF6828' },
+  { id: 'brown', label: '밤색', color: '#94644F' },
+  { id: 'navy', label: '남색', color: '#405E86' },
+  { id: 'plum', label: '자두', color: '#893E74' },
 ] as const;
 
 export type ProfileThemeId = (typeof profileThemes)[number]['id'];
@@ -65,9 +70,16 @@ export function profileThemeColor(theme: string | null | undefined) {
   return profileThemes.find((item) => item.id === theme)?.color ?? profileThemes[0].color;
 }
 
-export type Tone = 'accent' | 'green' | 'blue';
+export const ddayThemes = [{ id: 'accent', label: '코랄' }, ...profileThemes] as const;
+export type Tone = (typeof ddayThemes)[number]['id'];
+
+const personalColors = Object.fromEntries(
+  profileThemes.map(({ id, color }) => [id, { fg: color, bg: `${color}20` }]),
+) as Record<ProfileThemeId, { fg: string; bg: string }>;
 
 export const toneColors: Record<Tone, { fg: string; bg: string }> = {
+  ...personalColors,
+  // 기존 디데이 세 색상은 저장 당시의 색조를 유지한다.
   accent: { fg: palette.accent, bg: palette.soft },
   green: { fg: palette.green, bg: palette.greenSoft },
   blue: { fg: palette.blue, bg: palette.blueSoft },

@@ -18,20 +18,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet } from '@/components/ui/FormSheet';
-import { palette, radius, spacing } from '@/constants/theme';
+import { palette, radius, spacing, profileThemes, type ProfileThemeId } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
 
 const NICKNAME_MAX = 5;
 
-const THEMES = [
-  { id: 'green', label: '초록', color: '#6E917C' },
-  { id: 'blue', label: '하늘', color: '#7B8CC0' },
-  { id: 'purple', label: '보라', color: '#8B78B4' },
-  { id: 'gold', label: '노랑', color: '#C9A04A' },
-  { id: 'teal', label: '청록', color: '#4A9A96' },
-] as const;
-
-type ThemeId = (typeof THEMES)[number]['id'];
 
 function checkColor(hex: string) {
   const red = parseInt(hex.slice(1, 3), 16);
@@ -140,12 +131,12 @@ export default function SetupScreen() {
   const [photoType, setPhotoType] = useState<string | null>(null);
   const [photoFailed, setPhotoFailed] = useState(false);
   const [nickname, setNickname] = useState(defaults.nickname);
-  const [theme, setTheme] = useState<ThemeId>('green');
+  const [theme, setTheme] = useState<ProfileThemeId>('green');
   const [birthday, setBirthday] = useState<Date | null>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const selected = THEMES.find((item) => item.id === theme) ?? THEMES[0];
+  const selected = profileThemes.find((item) => item.id === theme) ?? profileThemes[0];
   const showingPhoto = Boolean(photo) && !photoFailed;
   const initial = Array.from(nickname.trim())[0] ?? '';
 
@@ -286,16 +277,16 @@ export default function SetupScreen() {
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>테마 색</Text>
+          <Text style={styles.label}>내 색상</Text>
           <View style={styles.dots} accessibilityRole="radiogroup">
-            {THEMES.map((item) => {
+            {profileThemes.map((item) => {
               const active = item.id === theme;
               return (
                 <Pressable
                   key={item.id}
                   onPress={() => setTheme(item.id)}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${item.label} 테마`}
+                  accessibilityLabel={`내 색상, ${item.label}`}
                   accessibilityState={{ selected: active }}
                   hitSlop={4}
                   style={[styles.dot, { backgroundColor: item.color }]}>
@@ -537,8 +528,12 @@ const styles = StyleSheet.create({
   },
   dots: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: 236,
+    flexShrink: 1,
+    rowGap: 12,
     alignItems: 'center',
-    gap: 14,
+    columnGap: 14,
   },
   dot: {
     width: 36,

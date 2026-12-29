@@ -198,10 +198,10 @@ const DayCell = memo(function DayCell({
         {events.slice(0, maxLabels).map((event) => (
           <View
             key={event.id}
-            style={[styles.label, { backgroundColor: toneColors[event.tone].bg }]}>
+            style={[styles.label, { backgroundColor: (event.assigneeTone ?? toneColors[event.tone]).bg }]}>
             <Text
               numberOfLines={1}
-              style={[styles.labelText, { color: toneColors[event.tone].fg }]}>
+              style={[styles.labelText, { color: (event.assigneeTone ?? toneColors[event.tone]).fg }]}>
               {event.title}
             </Text>
           </View>

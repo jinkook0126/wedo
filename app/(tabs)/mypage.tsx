@@ -23,7 +23,7 @@ import { CoverCropModal } from '@/components/home/CoverCropModal';
 import { InviteShareSheet } from '@/components/home/InviteShareSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
-import { palette, profileThemeColor, radius, shadow, spacing } from '@/constants/theme';
+import { palette, profileThemeColor, radius, shadow, spacing, profileThemes, type ProfileThemeId } from '@/constants/theme';
 import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -83,15 +83,6 @@ async function uploadAvatar(userId: string, uri: string, mimeHint: string | null
   return path;
 }
 
-const THEMES = [
-  { id: 'green', label: '초록', color: '#6E917C' },
-  { id: 'blue', label: '하늘', color: '#7B8CC0' },
-  { id: 'purple', label: '보라', color: '#8B78B4' },
-  { id: 'gold', label: '노랑', color: '#C9A04A' },
-  { id: 'teal', label: '청록', color: '#4A9A96' },
-] as const;
-
-type ThemeId = (typeof THEMES)[number]['id'];
 type Editor = 'nickname' | 'birthday' | 'since' | null;
 
 function normalizeCode(value: string) {
@@ -132,8 +123,8 @@ function accountPhoto(metadata: Record<string, unknown>) {
   return textValue(metadata, ['avatar_url', 'picture', 'profile_image', 'profile_image_url']);
 }
 
-function isThemeId(value: string): value is ThemeId {
-  return THEMES.some((item) => item.id === value);
+function isProfileThemeId(value: string): value is ProfileThemeId {
+  return profileThemes.some((item) => item.id === value);
 }
 
 function parseDateKey(value: string) {
@@ -186,7 +177,7 @@ export default function MyPageScreen() {
   const [nicknameOverride, setNicknameOverride] = useState<string | null>(null);
   const [birthdayOverride, setBirthdayOverride] = useState<Date | null | undefined>(undefined);
   const [alarmOn, setAlarmOn] = useState(true);
-  const [themeOverride, setThemeOverride] = useState<ThemeId | null>(null);
+  const [themeOverride, setThemeOverride] = useState<ProfileThemeId | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -242,7 +233,7 @@ export default function MyPageScreen() {
       : profile?.birthday
         ? parseDateKey(profile.birthday)
         : null;
-  const theme = themeOverride ?? (profile && isThemeId(profile.theme) ? profile.theme : 'green');
+  const theme = themeOverride ?? (profile && isProfileThemeId(profile.theme) ? profile.theme : 'green');
   const photo =
     photoOverride !== undefined ? photoOverride : (profile?.photoUrl ?? accountPhoto(metadata) ?? null);
   const coverPath = coverOverride ? coverOverride.path : (profile?.coverPath ?? null);
@@ -270,6 +261,7 @@ export default function MyPageScreen() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.memos(userId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.todos(userId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.birthdays(userId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.calendar(userId) });
   };
 
   const saveProfile = (patch: ProfilePatch) => {
@@ -281,6 +273,7 @@ export default function MyPageScreen() {
       .eq('user_id', userId)
       .then(({ error }) => {
         if (error) {
+          if (patch.theme) setThemeOverride(null);
           Alert.alert('저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
           return;
         }
@@ -491,7 +484,7 @@ export default function MyPageScreen() {
         showsVerticalScrollIndicator={false}>
         <ProfileHeader
           name={nickname}
-          color={THEMES.find((item) => item.id === theme)?.color ?? THEMES[0].color}
+          color={profileThemeColor(theme)}
           photo={photo}
           onPickPhoto={() => setPhotoMenu(true)}
         />
@@ -920,19 +913,19 @@ function SwitchRow({
   );
 }
 
-function ThemeRow({ value, onChange }: { value: ThemeId; onChange: (id: ThemeId) => void }) {
+function ThemeRow({ value, onChange }: { value: ProfileThemeId; onChange: (id: ProfileThemeId) => void }) {
   return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>테마 색</Text>
+    <View style={[styles.row, styles.colorRow]}>
+      <Text style={styles.rowLabel}>내 색상</Text>
       <View style={styles.dots} accessibilityRole="radiogroup">
-        {THEMES.map((item) => {
+        {profileThemes.map((item) => {
           const selected = item.id === value;
           return (
             <Pressable
               key={item.id}
               onPress={() => onChange(item.id)}
               accessibilityRole="radio"
-              accessibilityLabel={`${item.label} 테마`}
+              accessibilityLabel={`내 색상, ${item.label}`}
               accessibilityState={{ selected }}
               hitSlop={4}
               style={({ pressed }) => [styles.dot, { backgroundColor: item.color }, pressed && styles.pressed]}>
@@ -1276,10 +1269,18 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: palette.muted,
   },
+  colorRow: {
+    paddingVertical: 14,
+    flexWrap: 'wrap',
+  },
   dots: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: 192,
+    flexShrink: 1,
+    rowGap: 12,
     alignItems: 'center',
-    gap: 8,
+    columnGap: 12,
   },
   dot: {
     width: 28,

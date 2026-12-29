@@ -93,6 +93,7 @@ export type CalendarEvent = {
   id: string;
   title: string;
   tone: Tone;
+  assigneeTone?: { fg: string; bg: string };
   /** 24-hour "HH:mm"; omitted for all-day events. */
   time?: string;
   endTime?: string;

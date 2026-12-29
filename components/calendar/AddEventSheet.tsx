@@ -15,6 +15,7 @@ import {
 import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { useDays } from '@/components/home/DaysProvider';
 import { useTodos } from '@/components/memo/TodosProvider';
+import { DdayColorPicker } from '@/components/dday/DdayColorPicker';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet } from '@/components/ui/FormSheet';
 import {
@@ -24,7 +25,7 @@ import {
   type EventAlarm,
   type EventRepeat,
 } from '@/constants/sample-data';
-import { palette, radius, toneColors, type Tone } from '@/constants/theme';
+import { palette, radius, type Tone } from '@/constants/theme';
 import { useProfile } from '@/hooks/useProfile';
 import { daysBetween, fromDateKey } from '@/lib/date';
 import { activePinnedDay } from '@/lib/dday';
@@ -73,11 +74,9 @@ function initialAlarm(event?: CalendarEvent | null): EventAlarm {
 }
 
 const HOUR_MS = 60 * 60 * 1000;
-const THEMES: Tone[] = ['accent', 'green', 'blue'];
 const TIMED_ALARMS: EventAlarm[] = ['none', 'at-time', '10-min', '30-min', '1-hour', '1-day'];
 const ALL_DAY_ALARMS: EventAlarm[] = ['none', 'same-day-9', 'day-before-9', 'week-before-9'];
 const REPEATS: EventRepeat[] = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
-const THEME_LABEL: Record<Tone, string> = { accent: '코랄', green: '초록', blue: '파랑' };
 
 function withDate(base: Date, date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), base.getHours(), base.getMinutes());
@@ -343,23 +342,8 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           {asDday && (
             <View style={styles.ddayCard}>
               <View style={styles.row}>
-                <Text style={styles.rowLabel}>테마</Text>
-                <View style={styles.themes} accessibilityRole="radiogroup">
-                  {THEMES.map((option) => {
-                    const selected = option === tone;
-                    return (
-                      <Pressable
-                        key={option}
-                        onPress={() => setTone(option)}
-                        accessibilityRole="radio"
-                        accessibilityLabel={`${THEME_LABEL[option]} 테마`}
-                        accessibilityState={{ selected }}
-                        style={[styles.swatch, { backgroundColor: toneColors[option].fg }]}>
-                        {selected && <AppIcon name="check" color="#FFFFFF" size={14} />}
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <Text style={styles.rowLabel}>색상</Text>
+                <DdayColorPicker value={tone} onChange={setTone} />
               </View>
               <SwitchRow
                 label="대표로 표시"
@@ -699,18 +683,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     letterSpacing: -0.2,
     color: palette.muted,
-  },
-  themes: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  swatch: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   menuLayer: {
     zIndex: 5,

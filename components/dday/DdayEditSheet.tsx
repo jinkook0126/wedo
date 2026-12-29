@@ -3,14 +3,13 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { useDays } from '@/components/home/DaysProvider';
-import { AppIcon } from '@/components/ui/AppIcon';
+import { DdayColorPicker } from '@/components/dday/DdayColorPicker';
 import { FormSheet } from '@/components/ui/FormSheet';
 import type { UpcomingDay } from '@/constants/sample-data';
 import { palette, radius, toneColors, type Tone } from '@/constants/theme';
 import { daysBetween, formatFullDate } from '@/lib/date';
 import { activePinnedDay } from '@/lib/dday';
 
-const THEMES: Tone[] = ['accent', 'green', 'blue'];
 
 type Props = {
   day: UpcomingDay | null;
@@ -115,23 +114,8 @@ function DdayForm({ day, onClose }: { day: UpcomingDay; onClose: () => void }) {
       <DateField value={date} tone={tone} onChange={setDate} />
 
       <View style={styles.row}>
-        <Text style={styles.rowLabel}>테마</Text>
-        <View style={styles.themes} accessibilityRole="radiogroup">
-          {THEMES.map((option) => {
-            const selected = option === tone;
-            return (
-              <Pressable
-                key={option}
-                onPress={() => setTone(option)}
-                accessibilityRole="radio"
-                accessibilityLabel={`${option === 'accent' ? '코랄' : option === 'green' ? '초록' : '파랑'} 테마`}
-                accessibilityState={{ selected }}
-                style={[styles.swatch, { backgroundColor: toneColors[option].fg }]}>
-                {selected && <AppIcon name="check" color="#FFFFFF" size={14} />}
-              </Pressable>
-            );
-          })}
-        </View>
+        <Text style={styles.rowLabel}>색상</Text>
+        <DdayColorPicker value={tone} onChange={setTone} />
       </View>
 
       <View style={styles.row}>
@@ -306,18 +290,6 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     lineHeight: 16,
     color: palette.muted,
-  },
-  themes: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  swatch: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   release: {
     alignItems: 'center',

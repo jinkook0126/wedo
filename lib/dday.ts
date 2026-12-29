@@ -1,5 +1,5 @@
 import type { DdayAlarm, UpcomingDay } from '@/constants/sample-data';
-import type { Tone } from '@/constants/theme';
+import { ddayThemes, type Tone } from '@/constants/theme';
 import { daysBetween, fromDateKey, toDateKey } from '@/lib/date';
 import { visibleShareUserIds } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
@@ -23,8 +23,7 @@ export const DDAY_COLUMNS =
 const DDAY_ALARMS: DdayAlarm[] = ['none', 'same-day-9', 'day-before-9', 'week-before-9'];
 
 export function asTone(value: string | null | undefined): Tone {
-  if (value === 'green' || value === 'blue') return value;
-  return 'accent';
+  return ddayThemes.find(({ id }) => id === value)?.id ?? 'accent';
 }
 
 export function asDdayAlarm(value: string | null | undefined): DdayAlarm {
