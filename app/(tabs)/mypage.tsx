@@ -25,6 +25,7 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, profileThemeColor, radius, shadow, spacing, profileThemes, type ProfileThemeId } from '@/constants/theme';
 import { useCoupleDate } from '@/hooks/useCoupleDate';
+import { useCalendarPushSetting } from '@/hooks/useCalendarPush';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { signedCoverUrl, uploadCover } from '@/lib/cover';
@@ -176,7 +177,7 @@ export default function MyPageScreen() {
   const [photoOverride, setPhotoOverride] = useState<string | null | undefined>(undefined);
   const [nicknameOverride, setNicknameOverride] = useState<string | null>(null);
   const [birthdayOverride, setBirthdayOverride] = useState<Date | null | undefined>(undefined);
-  const [alarmOn, setAlarmOn] = useState(true);
+  const push = useCalendarPushSetting();
   const [themeOverride, setThemeOverride] = useState<ProfileThemeId | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState('');
@@ -525,7 +526,11 @@ export default function MyPageScreen() {
             value="변경"
             onPress={() => setCoverMenu(true)}
           />
-          <SwitchRow label="알림" value={alarmOn} onValueChange={setAlarmOn} />
+          {push.supported && (push.failed ? (
+            <Row label="일정 알림" value="다시 불러오기" onPress={() => void push.reload()} />
+          ) : (
+            <SwitchRow label="일정 알림" value={push.enabled} disabled={push.busy} onValueChange={push.toggle} />
+          ))}
           <Row label="데이터 공유" value="변경" onPress={openShareSettings} />
           {partnerName ? (
             <Row
@@ -889,18 +894,21 @@ function Row({
 }
 
 function SwitchRow({
+  disabled,
   label,
   value,
   onValueChange,
 }: {
   label: string;
   value: boolean;
+  disabled: boolean;
   onValueChange: (value: boolean) => void;
 }) {
   return (
     <View style={[styles.row, styles.switchRow, styles.rowLine]}>
       <Text style={styles.rowLabel}>{label}</Text>
       <Switch
+        disabled={disabled}
         value={value}
         onValueChange={onValueChange}
         trackColor={{ false: palette.line, true: palette.accent }}

@@ -2,3 +2,7 @@ project_id = "ipcrnkdeqigujiwgieyf"
 
 [functions.sync-holidays]
 verify_jwt = true
+
+[functions.calendar-push]
+# The scheduler sends a per-project Vault key checked by claim_calendar_push.
+verify_jwt = false

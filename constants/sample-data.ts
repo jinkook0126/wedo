@@ -101,8 +101,10 @@ export type CalendarEvent = {
   span?: { start: string; end: string };
   memo?: string;
   assignee?: string;
+  assigneeId?: string | null;
   alarm?: EventAlarm;
   repeat?: EventRepeat;
+  seriesStart?: string;
   asDday?: boolean;
   /** Linked home countdown, when this event is shown as a D-day. */
   ddayId?: string;

@@ -7,7 +7,7 @@ import type {
 
 import { visibleBucketUserIds } from '@/lib/bucket';
 import { visibleShareUserIds } from '@/lib/share';
-import { eachDay, toDateKey, toTimeKey } from '@/lib/date';
+import { daysBetween, eachDay, toDateKey, toTimeKey } from '@/lib/date';
 import { asTone, type DdayRow } from '@/lib/dday';
 import { supabase } from '@/lib/supabase';
 import type { TodoMember } from '@/lib/todo';
@@ -75,6 +75,7 @@ export function mapCalendarEvent(
     endTime: row.all_day ? undefined : toTimeKey(end),
     span: startKey !== endKey ? { start: startKey, end: endKey } : undefined,
     memo: row.memo ?? undefined,
+    assigneeId: row.assignee_id,
     assignee: assigneeLabel(row.assignee_id, members),
     alarm: asEventAlarm(row.alarm),
     repeat: asEventRepeat(row.repeat),
@@ -83,25 +84,56 @@ export function mapCalendarEvent(
   };
 }
 
-export function groupEventsByDay(events: CalendarEvent[], rows: CalendarEventRow[]): Record<string, CalendarDay> {
+function occursOn(repeat: EventRepeat | undefined, start: Date, date: Date) {
+  const offset = daysBetween(start, date);
+  if (offset < 0) return false;
+  if (repeat === 'daily') return true;
+  if (repeat === 'weekly') return offset % 7 === 0;
+  if (repeat === 'monthly') return date.getDate() === start.getDate();
+  if (repeat === 'yearly') return date.getMonth() === start.getMonth() && date.getDate() === start.getDate();
+  return offset === 0;
+}
+
+export function groupEventsByDay(
+  events: CalendarEvent[], rows: CalendarEventRow[], cursor: Date,
+): Record<string, CalendarDay> {
   const days: Record<string, CalendarDay> = {};
   const rowById = new Map(rows.map((row) => [row.id, row]));
-
+  // Include both neighboring pages and the partial weeks at their edges.
+  const first = new Date(cursor.getFullYear(), cursor.getMonth() - 1, -5);
+  const last = new Date(cursor.getFullYear(), cursor.getMonth() + 2, 6);
   for (const event of events) {
     const row = rowById.get(event.id);
     if (!row) continue;
     const start = new Date(row.starts_at);
     const end = new Date(row.ends_at);
-    for (const date of eachDay(start, end)) {
-      const key = toDateKey(date);
-      const current = days[key]?.events ?? [];
-      days[key] = {
-        ...days[key],
-        events: [...current, event].sort((a, b) => (a.time ?? '').localeCompare(b.time ?? '')),
-      };
+    const repeating = event.repeat && event.repeat !== 'none';
+    if (start > last && daysBetween(last, start) > 0) continue;
+    if (!repeating && end < first) continue;
+    const duration = daysBetween(start, end);
+    const earliest = new Date(first);
+    earliest.setDate(first.getDate() - duration);
+    const candidates = repeating ? eachDay(start > earliest ? start : earliest, last) : [start];
+    for (const occurrence of candidates) {
+      if (!occursOn(event.repeat, start, occurrence)) continue;
+      const finish = new Date(occurrence);
+      finish.setDate(occurrence.getDate() + duration);
+      const item = repeating ? {
+        ...event,
+        seriesStart: toDateKey(start),
+        span: duration ? { start: toDateKey(occurrence), end: toDateKey(finish) } : undefined,
+      } : event;
+      for (const date of eachDay(occurrence < first ? first : occurrence, finish > last ? last : finish)) {
+        const key = toDateKey(date);
+        const day = days[key] ??= { events: [] };
+        const list = day.events ??= [];
+        if (!list.some((entry) => entry.id === item.id)) list.push(item);
+      }
     }
   }
-
+  for (const day of Object.values(days)) {
+    day.events?.sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
+  }
   return days;
 }
 
@@ -142,16 +174,15 @@ export async function fetchCalendarState(userId: string) {
   };
 }
 
-export function resolveAssigneeId(
-  assignee: string,
-  members: Map<string, TodoMember>,
-  userId: string,
-  paired: boolean,
-) {
-  if (!paired) return userId;
-  if (assignee === '함께') return null;
-  for (const member of members.values()) {
-    if (member.nickname === assignee) return member.userId;
-  }
-  return userId;
+export function calendarPeople(members: TodoMember[], userId: string | null) {
+  return members.map((member) => {
+    const name = member.nickname.trim();
+    const duplicate = members.some((other) => other.userId !== member.userId && other.nickname.trim() === name);
+    const role = member.userId === userId ? '나' : '상대';
+    return {
+      id: member.userId,
+      label: !name ? role : duplicate || name === '함께' ? `${name} (${role})` : name,
+      tone: themeTone(member.theme),
+    };
+  });
 }

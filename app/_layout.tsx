@@ -13,6 +13,7 @@ import { TodosProvider } from '@/components/memo/TodosProvider';
 import { StoriesProvider } from '@/components/story/StoriesProvider';
 import { useColorScheme } from '@/components/useColorScheme';
 import { OverlayHost } from '@/components/ui/OverlayHost';
+import { useCalendarPush } from '@/hooks/useCalendarPush';
 import { palette } from '@/constants/theme';
 
 export {
@@ -72,7 +73,8 @@ function RootLayoutNav() {
 }
 
 function RootNavigator() {
-  useAuthGate();
+  const { settled, root } = useAuthGate();
+  useCalendarPush(Boolean(settled && root !== 'login' && root !== 'setup'));
 
   return (
     <Stack>

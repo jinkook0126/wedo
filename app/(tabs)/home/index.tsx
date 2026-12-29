@@ -13,6 +13,7 @@ import { useDays } from '@/components/home/DaysProvider';
 import { fromDateKey } from '@/lib/date';
 import { palette, profileThemeColor, spacing } from '@/constants/theme';
 import { COVER_OVERLAP } from '@/constants/cover';
+import { useHomePushPermission } from '@/hooks/useCalendarPush';
 import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
@@ -21,6 +22,7 @@ import { coupleQueryKeys, queryKeys } from '@/lib/query-keys';
 const SHEET_RADIUS = COVER_OVERLAP;
 
 export default function HomeScreen() {
+  useHomePushPermission();
   const { days } = useDays();
   const { session } = useAuth();
   const userId = session?.user.id ?? '';

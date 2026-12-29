@@ -10,7 +10,6 @@ import {
   fetchCalendarState,
   groupEventsByDay,
   mapCalendarEvent,
-  resolveAssigneeId,
   type CalendarEventRow,
 } from '@/lib/calendar';
 import type { DdayRow } from '@/lib/dday';
@@ -27,7 +26,7 @@ type CalendarQueryData = {
 };
 
 type CalendarEventsContextValue = {
-  days: Record<string, CalendarDay>;
+  daysForMonth: (cursor: Date) => Record<string, CalendarDay>;
   loading: boolean;
   error: string | null;
   saveEvent: (draft: SavedEvent) => Promise<void>;
@@ -65,10 +64,10 @@ export function CalendarEventsProvider({ children }: { children: ReactNode }) {
     enabled: Boolean(userId),
   });
 
-  const days = useMemo(() => {
+  const daysForMonth = useMemo(() => {
     const data = query.data ?? emptyCalendar;
     const events = data.rows.map((row) => mapCalendarEvent(row, data.members, data.ddays));
-    return groupEventsByDay(events, data.rows);
+    return (cursor: Date) => groupEventsByDay(events, data.rows, cursor);
   }, [query.data]);
 
   const write = useCallback(
@@ -85,7 +84,10 @@ export function CalendarEventsProvider({ children }: { children: ReactNode }) {
     async (draft: SavedEvent) => {
       if (!userId) throw new Error('signed out');
       const current = queryClient.getQueryData<CalendarQueryData>(queryKeys.calendar(userId)) ?? emptyCalendar;
-      const assigneeId = resolveAssigneeId(draft.assignee, current.members, userId, current.paired);
+      const assigneeId = current.paired ? draft.assigneeId : userId;
+      if (assigneeId && assigneeId !== userId && !current.members.has(assigneeId)) {
+        throw new Error('Assignee is no longer connected');
+      }
 
       let ddayId = draft.asDday ? draft.ddayId : undefined;
       let createdDdayId: string | undefined;
@@ -118,6 +120,7 @@ export function CalendarEventsProvider({ children }: { children: ReactNode }) {
         ends_at: draft.end.toISOString(),
         all_day: draft.allDay,
         alarm: draft.alarm,
+        alarm_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul',
         repeat: draft.repeat,
         dday_id: ddayId ?? null,
         updated_at: stamp(),
@@ -175,13 +178,13 @@ export function CalendarEventsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      days,
+      daysForMonth,
       loading: Boolean(userId) && query.isLoading,
       error: query.isError ? '일정을 불러오지 못했어요' : null,
       saveEvent,
       removeEvent,
     }),
-    [days, query.isError, query.isLoading, removeEvent, saveEvent, userId],
+    [daysForMonth, query.isError, query.isLoading, removeEvent, saveEvent, userId],
   );
 
   return <CalendarEventsContext.Provider value={value}>{children}</CalendarEventsContext.Provider>;
