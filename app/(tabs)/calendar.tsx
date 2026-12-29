@@ -18,9 +18,10 @@ import { type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
 import { palette, radius, shadow, spacing, typography } from '@/constants/theme';
 import { useBirthdays } from '@/hooks/useBirthdays';
 import { useHolidays } from '@/hooks/useHolidays';
+import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
-import { birthdaysForYears } from '@/lib/birthday';
+import { celebrationsForYears } from '@/lib/celebrations';
 import { isSameDay, toDateKey } from '@/lib/date';
 import { yearsForMonth } from '@/lib/holiday';
 import { queryKeys } from '@/lib/query-keys';
@@ -38,8 +39,8 @@ function isSameMonth(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
 }
 
-function applyFilter(days: Record<string, CalendarDay>, filter: string) {
-  if (filter === '전체') return days;
+function applyFilter(days: Record<string, CalendarDay>, filter: string | null) {
+  if (filter === null) return days;
   return Object.fromEntries(
     Object.entries(days).map(([key, day]) => [
       key,
@@ -64,9 +65,10 @@ export default function CalendarScreen() {
   const titleRef = useRef<ViewInstance>(null);
   const [cursor, setCursor] = useState(() => startOfMonth(today));
   const [selectedDate, setSelectedDate] = useState(today);
-  const [filter, setFilter] = useState('전체');
+  const [filter, setFilter] = useState<string | null>(null);
   const refreshUserId = session?.user.id ?? '';
   useRefreshOnFocus([
+    queryKeys.profile(refreshUserId),
     queryKeys.calendar(refreshUserId),
     queryKeys.ddays(refreshUserId),
     queryKeys.todos(refreshUserId),
@@ -79,8 +81,8 @@ export default function CalendarScreen() {
   const selfName = self?.nickname.trim() || profile.data?.nickname.trim() || '';
   const partnerName = partner?.nickname.trim() || '';
   const showFilters = paired && selfName.length > 0 && partnerName.length > 0;
-  const filters = showFilters ? ['전체', '함께', selfName, partnerName] : [];
-  const activeFilter = showFilters && filters.includes(filter) ? filter : '전체';
+  const filters = showFilters ? ['함께', selfName, partnerName] : [];
+  const activeFilter = filter !== null && filters.includes(filter) ? filter : null;
   const daysWithStories = useMemo(() => {
     const next: Record<string, CalendarDay> = { ...days };
     for (const post of [...posts].reverse()) {
@@ -96,9 +98,10 @@ export default function CalendarScreen() {
   );
   const holidays = useHolidays(cursor.getFullYear(), cursor.getMonth());
   const birthdayPeople = useBirthdays();
-  const birthdays = useMemo(
-    () => birthdaysForYears(birthdayPeople, yearsForMonth(cursor.getFullYear(), cursor.getMonth())),
-    [birthdayPeople, cursor],
+  const { data: startedOn } = useCoupleDate(profile.data?.coupleId);
+  const celebrations = useMemo(
+    () => celebrationsForYears(birthdayPeople, startedOn, yearsForMonth(cursor.getFullYear(), cursor.getMonth())),
+    [birthdayPeople, startedOn, cursor],
   );
 
   const focusDate = useCallback(
@@ -252,14 +255,14 @@ export default function CalendarScreen() {
           </View>
         </View>
         {showFilters ? (
-          <View style={styles.filters} accessibilityRole="tablist">
+          <View style={styles.filters}>
             {filters.map((option) => {
               const selected = option === activeFilter;
               return (
                 <Pressable
                   key={option}
-                  onPress={() => setFilter(option)}
-                  accessibilityRole="tab"
+                  onPress={() => setFilter(selected ? null : option)}
+                  accessibilityRole="button"
                   accessibilityState={{ selected }}
                   accessibilityLabel={`${option} 일정`}
                   style={[styles.chip, selected && styles.chipSelected]}>
@@ -280,14 +283,14 @@ export default function CalendarScreen() {
           onCommitMonth={commitPreview}
           today={today}
           holidays={holidays}
-          birthdays={birthdays}
+          celebrations={celebrations}
         />
         <DaySchedule
           date={selectedDate}
           day={visibleDays[toDateKey(selectedDate)]}
           holidayName={holidays[toDateKey(selectedDate)]}
-          birthdays={birthdays[toDateKey(selectedDate)]}
-          filtered={activeFilter !== '전체'}
+          celebrations={celebrations[toDateKey(selectedDate)]}
+          filtered={activeFilter !== null}
           onPressEvent={openEdit}
         />
       </ScrollView>

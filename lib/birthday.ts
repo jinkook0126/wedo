@@ -1,6 +1,4 @@
-import { profileThemeColor } from '@/constants/theme';
 import { visibleBucketUserIds } from '@/lib/bucket';
-import { fromDateKey, toDateKey } from '@/lib/date';
 import { supabase } from '@/lib/supabase';
 
 export type BirthdayPerson = {
@@ -10,52 +8,12 @@ export type BirthdayPerson = {
   birthday: string;
 };
 
-export type BirthdayMark = {
-  userId: string;
-  label: string;
-  color: string;
-};
-
-export type BirthdayMap = Record<string, BirthdayMark[]>;
-
 type BirthdayRow = {
   user_id: string;
   nickname: string | null;
   theme: string | null;
   birthday: string | null;
 };
-
-function isLeapYear(year: number) {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function birthdayOnYear(birthday: Date, year: number) {
-  const month = birthday.getMonth();
-  const day = birthday.getDate();
-  if (month === 1 && day === 29 && !isLeapYear(year)) return new Date(year, 1, 28);
-  return new Date(year, month, day);
-}
-
-export function birthdayLabel(nickname: string) {
-  const name = nickname.trim();
-  return name ? `${name}님의생일` : '생일';
-}
-
-export function birthdaysForYears(people: BirthdayPerson[], years: number[]): BirthdayMap {
-  const map: BirthdayMap = {};
-  for (const year of years) {
-    for (const person of people) {
-      const key = toDateKey(birthdayOnYear(fromDateKey(person.birthday), year));
-      const mark: BirthdayMark = {
-        userId: person.userId,
-        label: birthdayLabel(person.nickname),
-        color: profileThemeColor(person.theme),
-      };
-      map[key] = [...(map[key] ?? []), mark];
-    }
-  }
-  return map;
-}
 
 export async function fetchBirthdayPeople(userId: string): Promise<BirthdayPerson[]> {
   const ownerIds = await visibleBucketUserIds(userId);

@@ -12,8 +12,6 @@ import { assigneeTone, compareByDueDate, dueListLabel } from '@/lib/todo-due';
 
 const DESTRUCTIVE = '#E15B4A';
 
-type Filter = '전체' | '함께' | string;
-
 type Props = {
   items: SharedTodo[];
   members: TodoMember[];
@@ -26,12 +24,6 @@ type Props = {
   onClearDone: (ids: string[]) => void;
 };
 
-function matches(item: SharedTodo, filter: Filter) {
-  if (filter === '전체') return true;
-  if (filter === '함께') return item.shared;
-  return item.assignee === filter;
-}
-
 export function SharedTodos({
   items,
   members,
@@ -43,10 +35,15 @@ export function SharedTodos({
   onDelete,
   onClearDone,
 }: Props) {
-  const filters = paired ? ['전체', '함께', ...members.map((member) => member.nickname)] : ['전체'];
-  const [filter, setFilter] = useState<Filter>('전체');
+  const filters = paired
+    ? [{ id: 'shared', label: '함께' }, ...members.map(({ userId, nickname }) => ({ id: userId, label: nickname }))]
+    : [];
+  const [filter, setFilter] = useState<string | null>(null);
   const [doneOpen, setDoneOpen] = useState(false);
-  const visible = items.filter((item) => matches(item, filter));
+  const activeFilter = filters.find(({ id }) => id === filter)?.id;
+  const visible = activeFilter
+    ? items.filter((item) => activeFilter === 'shared' ? item.shared : item.assigneeId === activeFilter)
+    : items;
   const openItems = visible.filter((item) => !item.done).sort(compareByDueDate);
   const doneItems = visible
     .filter((item) => item.done)
@@ -67,18 +64,18 @@ export function SharedTodos({
   return (
     <View style={styles.container}>
       {filters.length > 1 ? (
-        <View style={styles.filters} accessibilityRole="tablist">
-          {filters.map((option) => {
-            const selected = option === filter;
+        <View style={styles.filters}>
+          {filters.map(({ id, label }) => {
+            const selected = id === activeFilter;
             return (
               <Pressable
-                key={option}
-                onPress={() => setFilter(option)}
-                accessibilityRole="tab"
+                key={id}
+                onPress={() => setFilter(selected ? null : id)}
+                accessibilityRole="button"
                 accessibilityState={{ selected }}
-                accessibilityLabel={`${option} 할 일`}
+                accessibilityLabel={`${label} 할 일`}
                 style={[styles.chip, selected && styles.chipSelected]}>
-                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{option}</Text>
+                <Text style={[styles.chipLabel, selected && styles.chipLabelSelected]}>{label}</Text>
               </Pressable>
             );
           })}

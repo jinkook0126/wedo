@@ -1,11 +1,9 @@
-import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Image,
-  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -26,6 +24,7 @@ import { InviteShareSheet } from '@/components/home/InviteShareSheet';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, profileThemeColor, radius, shadow, spacing } from '@/constants/theme';
+import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { signedCoverUrl, uploadCover } from '@/lib/cover';
@@ -93,7 +92,7 @@ const THEMES = [
 ] as const;
 
 type ThemeId = (typeof THEMES)[number]['id'];
-type Editor = 'nickname' | 'birthday' | null;
+type Editor = 'nickname' | 'birthday' | 'since' | null;
 
 function normalizeCode(value: string) {
   return value.replace(/[\s·.\-]/g, '').toUpperCase();
@@ -186,7 +185,6 @@ export default function MyPageScreen() {
   const [photoOverride, setPhotoOverride] = useState<string | null | undefined>(undefined);
   const [nicknameOverride, setNicknameOverride] = useState<string | null>(null);
   const [birthdayOverride, setBirthdayOverride] = useState<Date | null | undefined>(undefined);
-  const [since, setSince] = useState(() => new Date(2023, 7, 22));
   const [alarmOn, setAlarmOn] = useState(true);
   const [themeOverride, setThemeOverride] = useState<ThemeId | null>(null);
   const [code, setCode] = useState('');
@@ -207,6 +205,32 @@ export default function MyPageScreen() {
   );
   const [cropUri, setCropUri] = useState<string | null>(null);
   const profile = profileQuery.data;
+  const coupleId = profile?.coupleId;
+  const coupleDate = useCoupleDate(coupleId);
+  const since = coupleDate.data ? parseDateKey(coupleDate.data) : null;
+  const [savingSince, setSavingSince] = useState(false);
+
+  const saveSince = async (value: Date) => {
+    if (!coupleId || savingSince) return;
+    setSavingSince(true);
+    setEditor(null);
+    try {
+      const { data, error } = await supabase
+        .from('couples')
+        .update({ started_on: dateOnly(value) })
+        .eq('id', coupleId)
+        .select('started_on')
+        .single();
+      if (error) throw error;
+      const queryKey = queryKeys.coupleDate(coupleId);
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, data.started_on);
+    } catch {
+      Alert.alert('사귄 날짜를 저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
+    } finally {
+      setSavingSince(false);
+    }
+  };
   const paired = Boolean(profile?.paired);
   const partnerName = paired ? profile?.partner?.nickname.trim() || '상대' : null;
   const partnerPhoto = profile?.partner?.photoUrl ?? null;
@@ -433,7 +457,7 @@ export default function MyPageScreen() {
       `이메일: ${email}`,
       ...(partnerName ? [`연결된 상대: ${partnerName}`] : []),
       `생일: ${birthday ? formatBirthday(birthday) : '없음'}`,
-      `사귄 날짜: ${formatDotDate(since)}`,
+      ...(since ? [`사귄 날짜: ${formatDotDate(since)}`] : []),
     ];
     const message = lines.join('\n');
     try {
@@ -510,7 +534,21 @@ export default function MyPageScreen() {
           />
           <SwitchRow label="알림" value={alarmOn} onValueChange={setAlarmOn} />
           <Row label="데이터 공유" value="변경" onPress={openShareSettings} />
-          {partnerName ? <SinceRow value={since} onChange={setSince} /> : null}
+          {partnerName ? (
+            <Row
+              label="사귄 날짜"
+              value={
+                savingSince ? '저장 중'
+                  : coupleDate.isPending ? '불러오는 중'
+                  : coupleDate.isError ? '다시 불러오기'
+                  : since ? formatDotDate(since) : '선택 안 함'
+              }
+              onPress={() => {
+                if (coupleDate.isError) void coupleDate.refetch();
+                else if (!savingSince && !coupleDate.isPending) setEditor('since');
+              }}
+            />
+          ) : null}
           <Row label="데이터 내보내기" onPress={exportData} last />
         </Group>
 
@@ -623,6 +661,14 @@ export default function MyPageScreen() {
               saveProfile({ nickname: value });
               setEditor(null);
             }}
+          />
+        ) : null}
+        {editor === 'since' && paired ? (
+          <DateEditor
+            title="사귄 날짜"
+            initial={since ?? new Date()}
+            onClose={() => setEditor(null)}
+            onSave={saveSince}
           />
         ) : null}
         {editor === 'birthday' ? (
@@ -870,57 +916,6 @@ function SwitchRow({
         accessibilityLabel={label}
         style={styles.switch}
       />
-    </View>
-  );
-}
-
-function SinceRow({ value, onChange }: { value: Date; onChange: (date: Date) => void }) {
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const label = formatDotDate(value);
-
-  if (Platform.OS === 'ios') {
-    return (
-      <View style={[styles.row, styles.rowLine]}>
-        <Text style={styles.rowLabel}>사귄 날짜</Text>
-        <DateTimePicker
-          value={value}
-          mode="date"
-          display="compact"
-          locale="ko_KR"
-          accentColor={palette.ink}
-          onValueChange={(_, date) => onChange(date)}
-        />
-      </View>
-    );
-  }
-
-  return (
-    <View style={[styles.row, styles.rowLine]}>
-      <Text style={styles.rowLabel}>사귄 날짜</Text>
-      <Pressable
-        onPress={() => setDialogOpen(true)}
-        disabled={Platform.OS === 'web'}
-        accessibilityRole="button"
-        accessibilityLabel={`사귄 날짜, ${label}`}
-        hitSlop={8}
-        style={({ pressed }) => pressed && styles.pressed}>
-        <Text style={styles.rowValue}>{label}</Text>
-      </Pressable>
-      {dialogOpen ? (
-        <DateTimePicker
-          value={value}
-          mode="date"
-          accentColor={palette.accent}
-          positiveButton={{ label: '확인' }}
-          negativeButton={{ label: '취소' }}
-          style={styles.dialogHost}
-          onValueChange={(_, date) => {
-            setDialogOpen(false);
-            onChange(date);
-          }}
-          onDismiss={() => setDialogOpen(false)}
-        />
-      ) : null}
     </View>
   );
 }
@@ -1313,10 +1308,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.6,
-  },
-  dialogHost: {
-    position: 'absolute',
-    width: 0,
-    height: 0,
   },
 });

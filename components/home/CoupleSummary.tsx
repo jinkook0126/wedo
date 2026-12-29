@@ -12,7 +12,7 @@ type Props = {
   rightPhoto?: string | null;
   leftColor: string;
   rightColor: string;
-  startDate: Date;
+  startDate: Date | null;
   today?: Date;
 };
 
@@ -39,8 +39,8 @@ export function CoupleSummary({
   startDate,
   today = new Date(),
 }: Props) {
-  const since = formatSince(startDate);
-  const together = formatTogether(startDate, today);
+  const since = startDate ? formatSince(startDate) : '설정에서 사귄 날짜를 선택해 주세요';
+  const together = startDate ? formatTogether(startDate, today) : '';
 
   return (
     <View
@@ -61,7 +61,7 @@ export function CoupleSummary({
         </View>
         <Text style={styles.since}>{since}</Text>
       </View>
-      <Text style={styles.count}>{together}</Text>
+      {together ? <Text style={styles.count}>{together}</Text> : null}
     </View>
   );
 }

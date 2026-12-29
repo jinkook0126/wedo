@@ -4,7 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import type { CalendarDay } from '@/constants/sample-data';
 import { palette, radius, shadow, toneColors, typography } from '@/constants/theme';
-import type { BirthdayMap, BirthdayMark } from '@/lib/birthday';
+import type { CelebrationMap, Celebration } from '@/lib/celebrations';
 import { buildMonthWeeks, formatKoreanDate, isSameDay, toDateKey, weekdayLabels } from '@/lib/date';
 import type { HolidayMap } from '@/lib/holiday';
 
@@ -13,8 +13,8 @@ const WEEK_BORDER = 1;
 const GRID_PADDING_BOTTOM = 6;
 const MAX_LABELS = 2;
 const EMPTY_HOLIDAYS: HolidayMap = {};
-const EMPTY_BIRTHDAYS: BirthdayMap = {};
-const EMPTY_MARKS: BirthdayMark[] = [];
+const EMPTY_CELEBRATIONS: CelebrationMap = {};
+const EMPTY_MARKS: Celebration[] = [];
 
 export function calendarGridHeight(year: number, month: number) {
   return buildMonthWeeks(year, month).length * (CELL_HEIGHT + WEEK_BORDER) + GRID_PADDING_BOTTOM;
@@ -30,7 +30,7 @@ type Props = {
   embedded?: boolean;
   showWeekdays?: boolean;
   holidays?: HolidayMap;
-  birthdays?: BirthdayMap;
+  celebrations?: CelebrationMap;
 };
 
 function CalendarGridView({
@@ -43,7 +43,7 @@ function CalendarGridView({
   embedded = false,
   showWeekdays = true,
   holidays = EMPTY_HOLIDAYS,
-  birthdays = EMPTY_BIRTHDAYS,
+  celebrations = EMPTY_CELEBRATIONS,
 }: Props) {
   const weeks = useMemo(() => buildMonthWeeks(year, month), [year, month]);
   const selectedKey = toDateKey(selectedDate);
@@ -73,7 +73,7 @@ function CalendarGridView({
                 isSelected={dateKey === selectedKey}
                 day={days[dateKey]}
                 holidayName={holidays[dateKey]}
-                birthdays={birthdays[dateKey] ?? EMPTY_MARKS}
+                celebrations={celebrations[dateKey] ?? EMPTY_MARKS}
                 onPressDate={pressDate}
               />
             );
@@ -90,7 +90,7 @@ function sameGrid(prev: Props, next: Props) {
     prev.month === next.month &&
     prev.days === next.days &&
     prev.holidays === next.holidays &&
-    prev.birthdays === next.birthdays &&
+    prev.celebrations === next.celebrations &&
     prev.embedded === next.embedded &&
     prev.showWeekdays === next.showWeekdays &&
     isSameDay(prev.selectedDate, next.selectedDate) &&
@@ -119,7 +119,7 @@ type DayCellProps = {
   isSelected: boolean;
   day?: CalendarDay;
   holidayName?: string;
-  birthdays: BirthdayMark[];
+  celebrations: Celebration[];
   onPressDate: (date: Date) => void;
 };
 
@@ -131,7 +131,7 @@ function sameDayCell(prev: DayCellProps, next: DayCellProps) {
     prev.isSelected === next.isSelected &&
     prev.day === next.day &&
     prev.holidayName === next.holidayName &&
-    prev.birthdays === next.birthdays &&
+    prev.celebrations === next.celebrations &&
     prev.onPressDate === next.onPressDate
   );
 }
@@ -143,16 +143,16 @@ const DayCell = memo(function DayCell({
   isSelected,
   day,
   holidayName,
-  birthdays,
+  celebrations,
   onPressDate,
 }: DayCellProps) {
   const events = inMonth ? (day?.events ?? []) : [];
   const photo = inMonth ? day?.photo : undefined;
   const showHeart = events.some((event) => event.asDday);
-  const marks = birthdays.length + (holidayName ? 1 : 0);
+  const marks = celebrations.length + (holidayName ? 1 : 0);
   const maxLabels = marks > 0 ? Math.max(0, MAX_LABELS - marks) : MAX_LABELS;
   const hidden = events.length - maxLabels;
-  const birthdayNames = birthdays.map((mark) => mark.label).join(', ');
+  const celebrationNames = celebrations.map((mark) => mark.label).join(', ');
   const dateColor = isToday
     ? '#FFFFFF'
     : isSelected || holidayName
@@ -163,7 +163,7 @@ const DayCell = memo(function DayCell({
     <Pressable
       onPress={() => onPressDate(date)}
       accessibilityRole="button"
-      accessibilityLabel={[formatKoreanDate(date), birthdayNames, holidayName].filter(Boolean).join(', ')}
+      accessibilityLabel={[formatKoreanDate(date), celebrationNames, holidayName].filter(Boolean).join(', ')}
       accessibilityState={{ selected: isSelected }}
       style={[
         styles.cell,
@@ -182,10 +182,10 @@ const DayCell = memo(function DayCell({
       </View>
 
       <View style={styles.labels}>
-        {birthdays.map((mark) => (
-          <View key={mark.userId} style={styles.birthday}>
-            <AppIcon name="cake" color={mark.color} size={9} />
-            <Text numberOfLines={1} style={[styles.birthdayText, { color: mark.color }]}>
+        {celebrations.map((mark) => (
+          <View key={mark.id} style={styles.celebration}>
+            <AppIcon name={mark.icon} color={mark.color} size={9} />
+            <Text numberOfLines={1} style={[styles.celebrationText, { color: mark.color }]}>
               {mark.label}
             </Text>
           </View>
@@ -291,13 +291,13 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     gap: 2,
   },
-  birthday: {
+  celebration: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 1,
   },
-  birthdayText: {
+  celebrationText: {
     flexShrink: 1,
     fontSize: 9,
     lineHeight: 12,

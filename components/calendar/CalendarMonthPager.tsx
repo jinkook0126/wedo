@@ -13,10 +13,10 @@ import { CalendarGrid, CalendarWeekdays, calendarGridHeight } from '@/components
 import type { CalendarDay } from '@/constants/sample-data';
 import { palette, radius, shadow } from '@/constants/theme';
 import { isSameDay } from '@/lib/date';
-import type { BirthdayMap } from '@/lib/birthday';
+import type { CelebrationMap } from '@/lib/celebrations';
 import type { HolidayMap } from '@/lib/holiday';
 
-const EMPTY_BIRTHDAYS: BirthdayMap = {};
+const EMPTY_CELEBRATIONS: CelebrationMap = {};
 const SETTLE = { duration: 240, easing: Easing.out(Easing.cubic) };
 const DISTANCE_RATIO = 0.22;
 const VELOCITY = 650;
@@ -33,7 +33,7 @@ type Props = {
   onCommitMonth: () => void;
   today?: Date;
   holidays?: HolidayMap;
-  birthdays?: BirthdayMap;
+  celebrations?: CelebrationMap;
 };
 
 function shiftMonth(year: number, month: number, delta: number): Month {
@@ -51,7 +51,7 @@ export function CalendarMonthPager({
   onCommitMonth,
   today = new Date(),
   holidays = {},
-  birthdays = EMPTY_BIRTHDAYS,
+  celebrations = EMPTY_CELEBRATIONS,
 }: Props) {
   const [pageWidth, setPageWidth] = useState(0);
   const [swipeFrom, setSwipeFrom] = useState<Month | null>(null);
@@ -255,7 +255,7 @@ export function CalendarMonthPager({
                   onSelectDate={onSelectDate}
                   today={today}
                   holidays={holidays}
-                  birthdays={birthdays}
+                  celebrations={celebrations}
                 />
               </View>
               <Animated.View style={[styles.page, { width: pageWidth }, prevStyle]}>
@@ -266,7 +266,7 @@ export function CalendarMonthPager({
                   onSelectDate={onSelectDate}
                   today={today}
                   holidays={holidays}
-                  birthdays={birthdays}
+                  celebrations={celebrations}
                 />
               </Animated.View>
               <Animated.View style={[styles.page, { width: pageWidth }, currentStyle]}>
@@ -277,7 +277,7 @@ export function CalendarMonthPager({
                   onSelectDate={onSelectDate}
                   today={today}
                   holidays={holidays}
-                  birthdays={birthdays}
+                  celebrations={celebrations}
                 />
               </Animated.View>
               <Animated.View style={[styles.page, { width: pageWidth }, nextStyle]}>
@@ -288,7 +288,7 @@ export function CalendarMonthPager({
                   onSelectDate={onSelectDate}
                   today={today}
                   holidays={holidays}
-                  birthdays={birthdays}
+                  celebrations={celebrations}
                 />
               </Animated.View>
             </View>
@@ -301,7 +301,7 @@ export function CalendarMonthPager({
             onSelectDate={onSelectDate}
             today={today}
             holidays={holidays}
-            birthdays={birthdays}
+            celebrations={celebrations}
           />
         )}
         {cover ? (
@@ -317,7 +317,7 @@ export function CalendarMonthPager({
               onSelectDate={onSelectDate}
               today={today}
               holidays={holidays}
-              birthdays={birthdays}
+              celebrations={celebrations}
             />
           </View>
         ) : null}
@@ -333,7 +333,7 @@ const MonthGrid = memo(function MonthGrid({
   onSelectDate,
   today,
   holidays,
-  birthdays,
+  celebrations,
 }: {
   month: Month;
   days: Record<string, CalendarDay>;
@@ -341,7 +341,7 @@ const MonthGrid = memo(function MonthGrid({
   onSelectDate: (date: Date) => void;
   today: Date;
   holidays: HolidayMap;
-  birthdays: BirthdayMap;
+  celebrations: CelebrationMap;
 }) {
   return (
     <CalendarGrid
@@ -352,7 +352,7 @@ const MonthGrid = memo(function MonthGrid({
       onSelectDate={onSelectDate}
       today={today}
       holidays={holidays}
-      birthdays={birthdays}
+      celebrations={celebrations}
       embedded
       showWeekdays={false}
     />
@@ -363,7 +363,7 @@ const MonthGrid = memo(function MonthGrid({
     prev.month.month === next.month.month &&
     prev.days === next.days &&
     prev.holidays === next.holidays &&
-    prev.birthdays === next.birthdays &&
+    prev.celebrations === next.celebrations &&
     prev.onSelectDate === next.onSelectDate &&
     isSameDay(prev.selectedDate, next.selectedDate) &&
     isSameDay(prev.today, next.today)

@@ -10,9 +10,10 @@ import { SoloSummary } from '@/components/home/SoloSummary';
 import { TodoChecklist } from '@/components/home/TodoChecklist';
 import { UpcomingDays } from '@/components/home/UpcomingDays';
 import { useDays } from '@/components/home/DaysProvider';
-import { couple } from '@/constants/sample-data';
+import { fromDateKey } from '@/lib/date';
 import { palette, profileThemeColor, spacing } from '@/constants/theme';
 import { COVER_OVERLAP } from '@/constants/cover';
+import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { coupleQueryKeys, queryKeys } from '@/lib/query-keys';
@@ -25,6 +26,7 @@ export default function HomeScreen() {
   const userId = session?.user.id ?? '';
   const queryClient = useQueryClient();
   const profileQuery = useProfile();
+  const { data: startedOn } = useCoupleDate(profileQuery.data?.coupleId);
   const [connectOpen, setConnectOpen] = useState(false);
   const profile = profileQuery.data
     ? {
@@ -61,7 +63,7 @@ export default function HomeScreen() {
               rightPhoto={profile.partnerPhoto}
               leftColor={profile.themeColor}
               rightColor={profile.partnerThemeColor}
-              startDate={couple.startDate}
+              startDate={startedOn ? fromDateKey(startedOn) : null}
             />
           ) : profile ? (
             <SoloSummary

@@ -16,6 +16,7 @@ export type ProfileSnapshot = {
   photoUrl: string | null;
   coverUrl: string | null;
   paired: boolean;
+  coupleId: string | null;
   partner: PartnerSnapshot | null;
 };
 
@@ -77,6 +78,7 @@ export async function fetchProfileSnapshot(userId: string): Promise<ProfileSnaps
     photoUrl,
     coverUrl,
     paired: Boolean(coupleId),
+    coupleId: coupleId == null ? null : String(coupleId),
     partner,
   };
 }

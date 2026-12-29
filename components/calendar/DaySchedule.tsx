@@ -7,19 +7,19 @@ import { Pill } from '@/components/ui/Pill';
 import { eventRepeatLabel, type CalendarDay, type CalendarEvent } from '@/constants/sample-data';
 import type { StoryPost } from '@/constants/story-data';
 import { palette, radius, shadow, toneColors, typography } from '@/constants/theme';
-import type { BirthdayMark } from '@/lib/birthday';
+import type { Celebration } from '@/lib/celebrations';
 import { formatKoreanDate, formatKoreanTime, formatMonthDay, fromDateKey, toDateKey } from '@/lib/date';
 
 type Props = {
   date: Date;
   day?: CalendarDay;
   holidayName?: string;
-  birthdays?: BirthdayMark[];
+  celebrations?: Celebration[];
   filtered?: boolean;
   onPressEvent: (event: CalendarEvent) => void;
 };
 
-const EMPTY_BIRTHDAYS: BirthdayMark[] = [];
+const EMPTY_CELEBRATIONS: Celebration[] = [];
 
 function storiesFor(events: CalendarEvent[], posts: StoryPost[]) {
   const linked: StoryPost[] = [];
@@ -38,7 +38,7 @@ export function DaySchedule({
   date,
   day,
   holidayName,
-  birthdays = EMPTY_BIRTHDAYS,
+  celebrations = EMPTY_CELEBRATIONS,
   filtered = false,
   onPressEvent,
 }: Props) {
@@ -56,15 +56,15 @@ export function DaySchedule({
           <Text style={typography.heading}>{formatKoreanDate(date)}</Text>
           {events.length > 0 && <Pill label={`일정 ${events.length}개`} tone="accent" />}
         </View>
-        {birthdays.map((mark) => (
+        {celebrations.map((mark) => (
           <View
-            key={mark.userId}
+            key={mark.id}
             accessible
             accessibilityRole="text"
             accessibilityLabel={mark.label}
-            style={styles.birthdayRow}>
-            <AppIcon name="cake" color={mark.color} size={14} />
-            <Text style={[styles.birthdayName, { color: mark.color }]}>{mark.label}</Text>
+            style={styles.celebrationRow}>
+            <AppIcon name={mark.icon} color={mark.color} size={14} />
+            <Text style={[styles.celebrationName, { color: mark.color }]}>{mark.label}</Text>
           </View>
         ))}
         {holidayName ? (
@@ -167,12 +167,12 @@ const styles = StyleSheet.create({
     backgroundColor: palette.surface,
     boxShadow: shadow.card,
   },
-  birthdayRow: {
+  celebrationRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  birthdayName: {
+  celebrationName: {
     ...typography.caption,
     fontWeight: '700',
   },
