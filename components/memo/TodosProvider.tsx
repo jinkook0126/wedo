@@ -1,8 +1,9 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/components/auth/AuthProvider';
 import type { SharedTodo } from '@/constants/memo-data';
+import { toDateKey } from '@/lib/date';
 import { queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 import {
@@ -50,6 +51,40 @@ const emptyTodos: TodoQueryData = {
   paired: false,
 };
 
+function completionCutoff() {
+  const date = new Date();
+  date.setDate(date.getDate() - 7);
+  return toDateKey(date);
+}
+
+function useCompletionCutoff() {
+  const [cutoff, setCutoff] = useState(completionCutoff);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function scheduleMidnight() {
+      const now = new Date();
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(refresh, midnight.getTime() - now.getTime());
+    }
+    function refresh() {
+      clearTimeout(timer);
+      setCutoff(completionCutoff());
+      scheduleMidnight();
+    }
+    scheduleMidnight();
+    const unsubscribe = focusManager.subscribe((focused) => {
+      if (focused) refresh();
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
+
+  return cutoff;
+}
+
 export function TodosProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const userId = session?.user.id ?? null;
@@ -64,11 +99,14 @@ export function TodosProvider({ children }: { children: ReactNode }) {
   const members = query.data?.members ?? emptyTodos.members;
   const paired = query.data?.paired ?? false;
 
+  const cutoff = useCompletionCutoff();
   const todos = useMemo(() => {
     const rows = query.data?.rows ?? [];
     const memberMap = query.data?.members ?? emptyTodos.members;
-    return rows.map((row) => mapTodo(row, memberMap));
-  }, [query.data]);
+    return rows
+      .filter((row) => !row.done || !row.completed_at || row.completed_at.slice(0, 10) > cutoff)
+      .map((row) => mapTodo(row, memberMap));
+  }, [query.data, cutoff]);
   const memberList = useMemo(() => {
     const list = [...members.values()];
     if (!userId) return list;
