@@ -49,9 +49,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [signingIn, setSigningIn] = useState<LoginProvider | null>(null);
 
   useEffect(() => {
+    let previousUserId: string | undefined;
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, next) => {
+      const userId = next?.user.id;
+      if (!userId || userId !== previousUserId) {
+        setMember(null);
+        setMemberReady(!userId);
+      }
+      previousUserId = userId;
       setSession(next);
       setReady(true);
     });
@@ -60,16 +67,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const userId = session?.user.id;
-    if (!ready) return;
-    if (!userId) {
-      setMember(null);
-      setMemberReady(true);
-      return;
-    }
+    if (!userId) return;
 
     let cancelled = false;
-    setMember(null);
-    setMemberReady(false);
     void supabase
       .from('profiles')
       .select('user_id')
@@ -84,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [ready, session?.user.id]);
+  }, [session?.user.id]);
 
   useEffect(() => {
     const accept = (url: string | null) => {
