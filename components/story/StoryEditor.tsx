@@ -41,7 +41,9 @@ const MAX_PHOTOS = 10;
 
 type Picker = 'tag' | 'location' | 'bucket' | null;
 
-export function StoryEditor({ postId }: { postId?: string }) {
+type StoryEditorProps = { postId?: string; initialBucketId?: string };
+
+export function StoryEditor({ postId, initialBucketId }: StoryEditorProps) {
   const navigation = useNavigation();
   const { posts, tags, addPost, updatePost, removePost, loading } = useStories();
   const { items: bucketItems } = useBuckets();
@@ -62,7 +64,8 @@ export function StoryEditor({ postId }: { postId?: string }) {
   const [caption, setCaption] = useState(() => post?.caption ?? '');
   const [date, setDate] = useState(() => (post ? dateFromKey(post.date) : new Date()));
   const [tagId, setTagId] = useState<string | null>(() => post?.tagId ?? null);
-  const [bucketId, setBucketId] = useState<string | null>(() => post?.bucketId ?? null);
+  const originalBucketId = post?.bucketId ?? initialBucketId ?? null;
+  const [bucketId, setBucketId] = useState<string | null>(originalBucketId);
   const [picker, setPicker] = useState<Picker>(null);
   const [locating, setLocating] = useState(false);
   const [locationTargets, setLocationTargets] = useState<number[]>([]);
@@ -84,7 +87,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
     dateKey !== (post?.date ?? toDateKey(new Date())) ||
     place !== (post?.place ?? '') ||
     tagId !== (post?.tagId ?? null) ||
-    bucketId !== (post?.bucketId ?? null);
+    bucketId !== originalBucketId;
 
   const requestClose = useCallback(() => {
     if (!dirty) {
@@ -221,7 +224,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
     if (picked) applyPlace(picked);
   };
 
-  const save = async () => {
+  const save = async (completeBucket: boolean) => {
     if (!canSave) return;
     const draft = {
       photos,
@@ -229,6 +232,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
       date: dateKey,
       tagId,
       bucketId,
+      completeBucket,
     };
     setSaving(true);
     try {
@@ -240,6 +244,29 @@ export function StoryEditor({ postId }: { postId?: string }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const requestSave = () => {
+    if (!canSave) return;
+    if (bucketId && !bucket && bucketId !== post?.bucketId) {
+      Alert.alert('버킷리스트 항목을 찾을 수 없어요', '연결할 항목을 다시 선택해 주세요.');
+      return;
+    }
+    if (!bucket || bucket.done || bucket.id === post?.bucketId) {
+      void save(false);
+      return;
+    }
+
+    const question = '이 버킷리스트를 달성으로 표시할까요?';
+    const message = `‘${bucket.title}’의 달성일은 오늘로 기록돼요.`;
+    if (Platform.OS === 'web') {
+      void save(window.confirm(`${question}\n${message}\n취소하면 스토리만 연결돼요.`));
+      return;
+    }
+    Alert.alert(question, message, [
+      { text: '연결만 하기', onPress: () => void save(false) },
+      { text: '달성으로 표시', onPress: () => void save(true) },
+    ]);
   };
 
   const confirmDelete = () => {
@@ -279,7 +306,7 @@ export function StoryEditor({ postId }: { postId?: string }) {
           <Text style={styles.cancel}>취소</Text>
         </Pressable>
         <Pressable
-          onPress={save}
+          onPress={requestSave}
           disabled={!canSave}
           accessibilityRole="button"
           accessibilityLabel="저장"

@@ -1,5 +1,5 @@
 import { TAG_COLORS, type StoryComment, type StoryPost, type StoryTag } from '@/constants/story-data';
-import { visibleBucketUserIds } from '@/lib/bucket';
+import { todayStamp, visibleBucketUserIds } from '@/lib/bucket';
 import { visibleShareUserIds } from '@/lib/share';
 import type { DraftPhoto } from '@/lib/photo-location';
 import { readCachedSignedUrl, writeCachedSignedUrl } from '@/lib/signed-url';
@@ -63,6 +63,7 @@ export type StoryDraftInput = {
   date: string;
   tagId: string | null;
   bucketId: string | null;
+  completeBucket: boolean;
 };
 
 export type StoryQueryData = {
@@ -277,9 +278,14 @@ async function replaceStoryPhotos(userId: string, storyId: string, photos: Draft
   }
 }
 
-async function syncBucketLink(storyId: string, bucketId: string | null, previousBucketId: string | null) {
+async function syncBucketLink(storyId: string, draft: StoryDraftInput, previousBucketId: string | null) {
+  const { bucketId, completeBucket } = draft;
   if (previousBucketId && previousBucketId !== bucketId) {
-    const { error } = await supabase.from('bucket_items').update({ story_id: null }).eq('id', previousBucketId);
+    const { error } = await supabase
+      .from('bucket_items')
+      .update({ story_id: null })
+      .eq('id', previousBucketId)
+      .eq('story_id', storyId);
     if (error) throw error;
   }
   if (!bucketId) return;
@@ -299,7 +305,25 @@ async function syncBucketLink(storyId: string, bucketId: string | null, previous
     if (error) throw error;
   }
 
-  const { error } = await supabase.from('bucket_items').update({ story_id: storyId }).eq('id', bucketId);
+  if (completeBucket) {
+    // 작성 도중 상대가 먼저 달성했다면 기존 달성일을 유지하고 연결만 한다.
+    const { data, error } = await supabase
+      .from('bucket_items')
+      .update({ story_id: storyId, done: true, completed_at: todayStamp() })
+      .eq('id', bucketId)
+      .eq('done', false)
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (data) return;
+  }
+
+  const { error } = await supabase
+    .from('bucket_items')
+    .update({ story_id: storyId })
+    .eq('id', bucketId)
+    .select('id')
+    .single();
   if (error) throw error;
 }
 
@@ -333,7 +357,7 @@ export async function createStory(userId: string, draft: StoryDraftInput) {
 
   try {
     await replaceStoryPhotos(userId, data.id, draft.photos, []);
-    await syncBucketLink(data.id, draft.bucketId, null);
+    await syncBucketLink(data.id, draft, null);
   } catch (cause) {
     await supabase.from('stories').delete().eq('id', data.id);
     throw cause;
@@ -343,7 +367,8 @@ export async function createStory(userId: string, draft: StoryDraftInput) {
 }
 
 export async function updateStory(userId: string, storyId: string, draft: StoryDraftInput, previous: StoryPost) {
-  if (draft.bucketId) await clearBucketStoryLinks(draft.bucketId, storyId);
+  const linkChanged = draft.bucketId !== previous.bucketId;
+  if (linkChanged && draft.bucketId) await clearBucketStoryLinks(draft.bucketId, storyId);
 
   const { error } = await supabase
     .from('stories')
@@ -358,7 +383,7 @@ export async function updateStory(userId: string, storyId: string, draft: StoryD
 
   const previousPaths = (previous.photoItems ?? []).map((photo) => photo.storagePath);
   await replaceStoryPhotos(userId, storyId, draft.photos, previousPaths);
-  await syncBucketLink(storyId, draft.bucketId, previous.bucketId);
+  if (linkChanged) await syncBucketLink(storyId, draft, previous.bucketId);
 }
 
 export async function deleteStory(story: StoryPost) {

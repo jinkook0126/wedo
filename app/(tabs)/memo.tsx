@@ -96,7 +96,7 @@ export default function MemoScreen() {
   const [openSheet, setOpenSheet] = useState<Exclude<TabValue, 'memo'> | null>(null);
   const [editingBucket, setEditingBucket] = useState<BucketItem | null>(null);
   const [bucketDragging, setBucketDragging] = useState(false);
-  const [achievedToast, setAchievedToast] = useState(0);
+  const [achievedToast, setAchievedToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
   const editingTodo = todos.find((item) => item.id === editingTodoId) ?? null;
@@ -111,16 +111,16 @@ export default function MemoScreen() {
     };
   }, []);
 
-  const showAchievedToast = () => {
-    setAchievedToast((current) => current + 1);
+  const showAchievedToast = (id: string) => {
+    setAchievedToast(id);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setAchievedToast(0), 3200);
+    toastTimer.current = setTimeout(() => setAchievedToast(null), 3200);
   };
 
   const openStory = () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setAchievedToast(0);
-    router.push('/story/new');
+    setAchievedToast(null);
+    if (achievedToast) router.push({ pathname: '/story/new', params: { bucketId: achievedToast } });
   };
 
   const addBucketItem = (item: NewBucketItem) => {
@@ -217,9 +217,9 @@ export default function MemoScreen() {
             onToggle={(id) => {
               const item = bucketItems.find((entry) => entry.id === id);
               if (!item) return;
-              if (!item.done) showAchievedToast();
+              if (!item.done && !item.storyId) showAchievedToast(id);
               void toggleItem(id).catch(() => {
-                if (!item.done) setAchievedToast(0);
+                if (!item.done) setAchievedToast(null);
                 bucketError();
               });
             }}
@@ -279,13 +279,13 @@ export default function MemoScreen() {
           onPress={openAdd}
           accessibilityLabel={ADD_LABELS[tab]}
           bottom={
-            achievedToast > 0 && tab === 'bucket'
+            achievedToast && tab === 'bucket'
               ? ACHIEVEMENT_TOAST_BOTTOM + ACHIEVEMENT_TOAST_HEIGHT + 14
               : 20
           }
         />
       )}
-      {achievedToast > 0 && tab === 'bucket' && <AchievementToast key={achievedToast} onStory={openStory} />}
+      {achievedToast && tab === 'bucket' && <AchievementToast key={achievedToast} onStory={openStory} />}
 
       <AddBucketSheet visible={openSheet === 'bucket'} onClose={closeSheet} onSave={addBucketItem} />
       <EditBucketSheet

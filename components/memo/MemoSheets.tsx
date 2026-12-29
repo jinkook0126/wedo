@@ -196,7 +196,7 @@ function BucketForm({
         />
       </View>
 
-      {initial?.done && story ? (
+      {initial && story ? (
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>스토리</Text>
           <Pressable
@@ -222,13 +222,13 @@ function BucketForm({
         </View>
       ) : null}
 
-      {initial?.done && !story ? (
+      {initial?.done && !initial.storyId ? (
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>스토리</Text>
           <Pressable
             onPress={() => {
               onClose();
-              router.push('/story/new');
+              router.push({ pathname: '/story/new', params: { bucketId: initial.id } });
             }}
             accessibilityRole="button"
             accessibilityLabel="스토리에 남기기"
