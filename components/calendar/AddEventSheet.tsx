@@ -88,6 +88,7 @@ function withTime(base: Date, time: Date) {
 
 type Props = {
   visible: boolean;
+  saving: boolean;
   initialDate: Date;
   editing?: CalendarEvent | null;
   pinned?: boolean;
@@ -96,10 +97,11 @@ type Props = {
   onDelete?: () => void;
 };
 
-export function AddEventSheet({ visible, initialDate, editing, pinned, onClose, onSave, onDelete }: Props) {
+export function AddEventSheet({ visible, saving, initialDate, editing, pinned, onClose, onSave, onDelete }: Props) {
   return (
-    <FormSheet visible={visible} onClose={onClose}>
+    <FormSheet visible={visible} dismissDisabled={saving} onClose={onClose}>
       <SheetForm
+        saving={saving}
         initialDate={initialDate}
         editing={editing}
         pinned={pinned}
@@ -115,7 +117,7 @@ type SheetFormProps = Omit<Props, 'visible'>;
 type MenuKind = 'alarm' | 'repeat';
 type MenuState = { kind: MenuKind; rowTop: number; rowHeight: number };
 
-function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onClose, onSave, onDelete }: SheetFormProps) {
+function SheetForm({ saving, initialDate, editing, pinned: pinnedInitially = false, onClose, onSave, onDelete }: SheetFormProps) {
   const { height } = useWindowDimensions();
   const { days } = useDays();
   const { members, paired, userId } = useTodos();
@@ -141,7 +143,6 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const { start, end } = range;
   const endBeforeStart = allDay ? daysBetween(start, end) < 0 : end < start;
   const saveLocked = useRef(false);
-  const [saving, setSaving] = useState(false);
   const canSave = !saving && title.trim().length > 0 && !endBeforeStart;
   const alarmChoices = allDay ? ALL_DAY_ALARMS : TIMED_ALARMS;
   const updateStart = (next: Date) =>
@@ -204,11 +205,9 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
     saveLocked.current = true;
     const next = payload();
     const submit = async () => {
-      setSaving(true);
       // FormSheet remounts the form on open. Keep it locked through dismissal.
       if (!(await onSave(next))) {
         saveLocked.current = false;
-        setSaving(false);
       }
     };
     const other = next.asDday && next.pinned ? activePinnedDay(days, editing?.ddayId) : undefined;
@@ -240,6 +239,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
             {editing ? '일정' : '새 일정'}
           </Text>
           <Pressable
+            disabled={saving}
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="취소"
@@ -381,7 +381,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           returnKeyType="done"
           style={styles.memoInput}
         />
-        {onDelete && (
+        {onDelete && !saving && (
           <Pressable
             onPress={() =>
               Alert.alert('일정을 삭제할까요?', title.trim() || '이 일정', [

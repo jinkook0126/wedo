@@ -9,7 +9,7 @@ import type { ContentSheetProps } from './ContentSheet';
  * The universal BottomSheet either allows Material's half-height partial state or fills the
  * screen, so Android uses ModalBottomSheet directly: no partial state, intrinsic content height.
  */
-export function ContentSheet({ isPresented, onDismiss, containerColor, contentPadding, children }: ContentSheetProps) {
+export function ContentSheet({ isPresented, dismissDisabled = false, onDismiss, containerColor, contentPadding, children }: ContentSheetProps) {
   const sheetRef = useRef<ModalBottomSheetRef>(null);
   const [mounted, setMounted] = useState(isPresented);
   if (isPresented && !mounted) setMounted(true);
@@ -34,6 +34,8 @@ export function ContentSheet({ isPresented, onDismiss, containerColor, contentPa
       <ModalBottomSheet
         ref={sheetRef}
         onDismissRequest={onDismiss}
+        sheetGesturesEnabled={!dismissDisabled}
+        properties={{ shouldDismissOnBackPress: !dismissDisabled, shouldDismissOnClickOutside: !dismissDisabled }}
         skipPartiallyExpanded
         containerColor={containerColor}>
         <Column modifiers={[padding(left, top, right, bottom)]}>{children}</Column>

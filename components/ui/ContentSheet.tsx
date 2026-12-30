@@ -2,8 +2,11 @@ import { BottomSheet } from '@expo/ui';
 import type { ReactNode } from 'react';
 import { Platform, type ColorValue } from 'react-native';
 
+import { lockedModifiers } from './sheetModifiers';
+
 export type ContentSheetProps = {
   isPresented: boolean;
+  dismissDisabled?: boolean;
   onDismiss: () => void;
   containerColor?: ColorValue;
   contentPadding?: { top?: number; bottom?: number; left?: number; right?: number };
@@ -18,7 +21,7 @@ export type ContentSheetProps = {
 const IOS_DRAG_HANDLE_HEIGHT = 48;
 
 /** Bottom sheet that rises only as tall as its content. */
-export function ContentSheet({ isPresented, onDismiss, containerColor, contentPadding, children }: ContentSheetProps) {
+export function ContentSheet({ isPresented, dismissDisabled = false, onDismiss, containerColor, contentPadding, children }: ContentSheetProps) {
   const padding =
     Platform.OS === 'ios' && contentPadding
       ? { ...contentPadding, top: (contentPadding.top ?? 0) + IOS_DRAG_HANDLE_HEIGHT }
@@ -27,7 +30,10 @@ export function ContentSheet({ isPresented, onDismiss, containerColor, contentPa
   return (
     <BottomSheet
       isPresented={isPresented}
-      onDismiss={onDismiss}
+      modifiers={dismissDisabled ? lockedModifiers : undefined}
+      onDismiss={() => {
+        if (!dismissDisabled) onDismiss();
+      }}
       containerColor={containerColor}
       contentPadding={padding}>
       {children}
