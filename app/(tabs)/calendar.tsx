@@ -76,6 +76,7 @@ export default function CalendarScreen() {
     queryKeys.todos(refreshUserId),
     queryKeys.birthdays(refreshUserId),
   ]);
+  const [saving, setSaving] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const showFilters = paired && members.length > 1;
@@ -133,10 +134,11 @@ export default function CalendarScreen() {
   };
 
   const openCreate = useCallback(() => {
+    if (saving) return;
     setOverlay(null);
     setEditing(null);
     setSheetOpen(true);
-  }, [setOverlay]);
+  }, [saving, setOverlay]);
 
   const selectDate = useCallback(
     (date: Date) => {
@@ -147,6 +149,7 @@ export default function CalendarScreen() {
   );
 
   const openEdit = (event: CalendarEvent) => {
+    if (saving) return;
     setOverlay(null);
     if (event.seriesStart) {
       const start = fromDateKey(event.seriesStart);
@@ -162,13 +165,19 @@ export default function CalendarScreen() {
     setSheetOpen(true);
   };
 
-  const saveEvent = (draft: SavedEvent) => {
-    void persistEvent(draft)
-      .then(() => {
-        closeSheet();
-        focusDate(draft.start);
-      })
-      .catch(calendarError);
+  const saveEvent = async (draft: SavedEvent) => {
+    setSaving(true);
+    try {
+      await persistEvent(draft);
+    } catch {
+      calendarError();
+      return false;
+    } finally {
+      setSaving(false);
+    }
+    closeSheet();
+    focusDate(draft.start);
+    return true;
   };
 
   const deleteEvent = (event: CalendarEvent) => {
@@ -319,6 +328,7 @@ export default function CalendarScreen() {
 
       <AddEventSheet
         visible={sheetOpen}
+        saving={saving}
         initialDate={selectedDate}
         editing={editing}
         pinned={Boolean(editing?.ddayId && countdowns.some((day) => day.id === editing.ddayId && day.pinned))}

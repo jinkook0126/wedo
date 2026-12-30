@@ -88,18 +88,20 @@ function withTime(base: Date, time: Date) {
 
 type Props = {
   visible: boolean;
+  saving: boolean;
   initialDate: Date;
   editing?: CalendarEvent | null;
   pinned?: boolean;
   onClose: () => void;
-  onSave: (event: SavedEvent) => void;
+  onSave: (event: SavedEvent) => Promise<boolean>;
   onDelete?: () => void;
 };
 
-export function AddEventSheet({ visible, initialDate, editing, pinned, onClose, onSave, onDelete }: Props) {
+export function AddEventSheet({ visible, saving, initialDate, editing, pinned, onClose, onSave, onDelete }: Props) {
   return (
-    <FormSheet visible={visible} onClose={onClose}>
+    <FormSheet visible={visible} dismissDisabled={saving} onClose={onClose}>
       <SheetForm
+        saving={saving}
         initialDate={initialDate}
         editing={editing}
         pinned={pinned}
@@ -115,7 +117,7 @@ type SheetFormProps = Omit<Props, 'visible'>;
 type MenuKind = 'alarm' | 'repeat';
 type MenuState = { kind: MenuKind; rowTop: number; rowHeight: number };
 
-function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onClose, onSave, onDelete }: SheetFormProps) {
+function SheetForm({ saving, initialDate, editing, pinned: pinnedInitially = false, onClose, onSave, onDelete }: SheetFormProps) {
   const { height } = useWindowDimensions();
   const { days } = useDays();
   const { members, paired, userId } = useTodos();
@@ -140,7 +142,8 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const [range, setRange] = useState(() => initialRange(initialDate, editing));
   const { start, end } = range;
   const endBeforeStart = allDay ? daysBetween(start, end) < 0 : end < start;
-  const canSave = title.trim().length > 0 && !endBeforeStart;
+  const saveLocked = useRef(false);
+  const canSave = !saving && title.trim().length > 0 && !endBeforeStart;
   const alarmChoices = allDay ? ALL_DAY_ALARMS : TIMED_ALARMS;
   const updateStart = (next: Date) =>
     setRange((prev) => ({
@@ -198,17 +201,24 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   });
 
   const save = () => {
-    if (!canSave) return;
+    if (!canSave || saveLocked.current) return;
+    saveLocked.current = true;
     const next = payload();
+    const submit = async () => {
+      // FormSheet remounts the form on open. Keep it locked through dismissal.
+      if (!(await onSave(next))) {
+        saveLocked.current = false;
+      }
+    };
     const other = next.asDday && next.pinned ? activePinnedDay(days, editing?.ddayId) : undefined;
     if (other) {
       Alert.alert('대표를 바꿀까요?', `지금은 "${other.title}"이 대표로 되어 있어요.\n바꿀 날: ${next.title}`, [
-        { text: '취소', style: 'cancel' },
-        { text: '바꾸기', onPress: () => onSave(next) },
+        { text: '취소', style: 'cancel', onPress: () => { saveLocked.current = false; } },
+        { text: '바꾸기', onPress: submit },
       ]);
       return;
     }
-    onSave(next);
+    void submit();
   };
 
   const menuOptions =
@@ -229,6 +239,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
             {editing ? '일정' : '새 일정'}
           </Text>
           <Pressable
+            disabled={saving}
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="취소"
@@ -240,11 +251,13 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
             onPress={save}
             disabled={!canSave}
             accessibilityRole="button"
-            accessibilityLabel="저장"
-            accessibilityState={{ disabled: !canSave }}
+            accessibilityLabel={saving ? '저장 중' : '저장'}
+            accessibilityState={{ disabled: !canSave, busy: saving }}
             hitSlop={8}
             style={[styles.headerSide, styles.headerEnd]}>
-            <Text style={[styles.save, !canSave && styles.saveDisabled]}>저장</Text>
+            <Text style={[styles.save, !canSave && styles.saveDisabled]}>
+              {saving ? '저장 중' : '저장'}
+            </Text>
           </Pressable>
         </View>
 
@@ -368,7 +381,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
           returnKeyType="done"
           style={styles.memoInput}
         />
-        {onDelete && (
+        {onDelete && !saving && (
           <Pressable
             onPress={() =>
               Alert.alert('일정을 삭제할까요?', title.trim() || '이 일정', [

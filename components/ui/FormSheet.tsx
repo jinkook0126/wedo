@@ -8,12 +8,13 @@ import { palette, radius, typography } from '@/constants/theme';
 
 type FormSheetProps = {
   visible: boolean;
+  dismissDisabled?: boolean;
   onClose: () => void;
   children: ReactNode;
 };
 
 /** Content-height bottom sheet whose children remount (and reset their state) on every open. */
-export function FormSheet({ visible, onClose, children }: FormSheetProps) {
+export function FormSheet({ visible, dismissDisabled, onClose, children }: FormSheetProps) {
   const [session, setSession] = useState(0);
   const [wasVisible, setWasVisible] = useState(visible);
   if (visible !== wasVisible) {
@@ -24,6 +25,7 @@ export function FormSheet({ visible, onClose, children }: FormSheetProps) {
   return (
     <ContentSheet
       isPresented={visible}
+      dismissDisabled={dismissDisabled}
       onDismiss={onClose}
       containerColor={palette.surface}
       contentPadding={{ top: 8, left: 24, right: 24, bottom: 16 }}>
