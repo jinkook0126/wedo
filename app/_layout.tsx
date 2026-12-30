@@ -1,6 +1,7 @@
 import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
@@ -50,6 +51,8 @@ function RootLayoutNav() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      {/* 밝은 화면에서 시계와 상태 아이콘이 보이도록 어두운 전경을 쓴다. */}
+      <StatusBar style="dark" />
       <QueryProvider>
         <AuthProvider>
           <QuerySessionSync />
