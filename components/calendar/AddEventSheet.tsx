@@ -92,7 +92,7 @@ type Props = {
   editing?: CalendarEvent | null;
   pinned?: boolean;
   onClose: () => void;
-  onSave: (event: SavedEvent) => void;
+  onSave: (event: SavedEvent) => Promise<boolean>;
   onDelete?: () => void;
 };
 
@@ -140,7 +140,9 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const [range, setRange] = useState(() => initialRange(initialDate, editing));
   const { start, end } = range;
   const endBeforeStart = allDay ? daysBetween(start, end) < 0 : end < start;
-  const canSave = title.trim().length > 0 && !endBeforeStart;
+  const saveLocked = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const canSave = !saving && title.trim().length > 0 && !endBeforeStart;
   const alarmChoices = allDay ? ALL_DAY_ALARMS : TIMED_ALARMS;
   const updateStart = (next: Date) =>
     setRange((prev) => ({
@@ -198,17 +200,26 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   });
 
   const save = () => {
-    if (!canSave) return;
+    if (!canSave || saveLocked.current) return;
+    saveLocked.current = true;
     const next = payload();
+    const submit = async () => {
+      setSaving(true);
+      // FormSheet remounts the form on open. Keep it locked through dismissal.
+      if (!(await onSave(next))) {
+        saveLocked.current = false;
+        setSaving(false);
+      }
+    };
     const other = next.asDday && next.pinned ? activePinnedDay(days, editing?.ddayId) : undefined;
     if (other) {
       Alert.alert('대표를 바꿀까요?', `지금은 "${other.title}"이 대표로 되어 있어요.\n바꿀 날: ${next.title}`, [
-        { text: '취소', style: 'cancel' },
-        { text: '바꾸기', onPress: () => onSave(next) },
+        { text: '취소', style: 'cancel', onPress: () => { saveLocked.current = false; } },
+        { text: '바꾸기', onPress: submit },
       ]);
       return;
     }
-    onSave(next);
+    void submit();
   };
 
   const menuOptions =
@@ -240,11 +251,13 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
             onPress={save}
             disabled={!canSave}
             accessibilityRole="button"
-            accessibilityLabel="저장"
-            accessibilityState={{ disabled: !canSave }}
+            accessibilityLabel={saving ? '저장 중' : '저장'}
+            accessibilityState={{ disabled: !canSave, busy: saving }}
             hitSlop={8}
             style={[styles.headerSide, styles.headerEnd]}>
-            <Text style={[styles.save, !canSave && styles.saveDisabled]}>저장</Text>
+            <Text style={[styles.save, !canSave && styles.saveDisabled]}>
+              {saving ? '저장 중' : '저장'}
+            </Text>
           </Pressable>
         </View>
 

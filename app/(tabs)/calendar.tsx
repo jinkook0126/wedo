@@ -162,13 +162,16 @@ export default function CalendarScreen() {
     setSheetOpen(true);
   };
 
-  const saveEvent = (draft: SavedEvent) => {
-    void persistEvent(draft)
-      .then(() => {
-        closeSheet();
-        focusDate(draft.start);
-      })
-      .catch(calendarError);
+  const saveEvent = async (draft: SavedEvent) => {
+    try {
+      await persistEvent(draft);
+    } catch {
+      calendarError();
+      return false;
+    }
+    closeSheet();
+    focusDate(draft.start);
+    return true;
   };
 
   const deleteEvent = (event: CalendarEvent) => {
