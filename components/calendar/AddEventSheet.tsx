@@ -26,10 +26,10 @@ import {
   type EventRepeat,
 } from '@/constants/sample-data';
 import { palette, radius, type Tone } from '@/constants/theme';
-import { useProfile } from '@/hooks/useProfile';
+import { calendarPeople } from '@/lib/calendar';
 import { daysBetween, fromDateKey } from '@/lib/date';
 import { activePinnedDay } from '@/lib/dday';
-import { assigneeTone, themeTone } from '@/lib/todo-due';
+import { assigneeTone } from '@/lib/todo-due';
 
 export type NewEvent = {
   title: string;
@@ -37,7 +37,7 @@ export type NewEvent = {
   start: Date;
   end: Date;
   allDay: boolean;
-  assignee: string;
+  assigneeId: string | null;
   asDday: boolean;
   tone: Tone;
   pinned: boolean;
@@ -119,19 +119,17 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const { height } = useWindowDimensions();
   const { days } = useDays();
   const { members, paired, userId } = useTodos();
-  const profile = useProfile();
   const sheetRef = useRef<ViewInstance>(null);
   const alarmRowRef = useRef<ViewInstance>(null);
   const repeatRowRef = useRef<ViewInstance>(null);
-  const self = members.find((member) => member.userId === userId);
-  const partner = members.find((member) => member.userId !== userId);
-  const selfName = self?.nickname.trim() || profile.data?.nickname.trim() || '';
-  const partnerName = partner?.nickname.trim() || '';
-  const showAssignees = paired && selfName.length > 0 && partnerName.length > 0;
-  const assigneeChoices = showAssignees ? [selfName, partnerName, '함께'] : [];
+  const showAssignees = paired && members.length > 1;
+  const assigneeChoices = [
+    ...calendarPeople(members, userId),
+    { id: null, label: '함께', tone: assigneeTone('함께') },
+  ];
   const [title, setTitle] = useState(editing?.title ?? '');
   const [memo, setMemo] = useState(editing?.memo ?? '');
-  const [assignee, setAssignee] = useState<string | null>(editing?.assignee ?? null);
+  const [assigneeId, setAssigneeId] = useState<string | null>(editing?.assigneeId ?? null);
   const [allDay, setAllDay] = useState(editing ? !editing.time : false);
   const [asDday, setAsDday] = useState(editing?.asDday ?? false);
   const [tone, setTone] = useState<Tone>(editing?.tone ?? 'accent');
@@ -144,20 +142,6 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
   const endBeforeStart = allDay ? daysBetween(start, end) < 0 : end < start;
   const canSave = title.trim().length > 0 && !endBeforeStart;
   const alarmChoices = allDay ? ALL_DAY_ALARMS : TIMED_ALARMS;
-  const resolvedAssignee = !showAssignees
-    ? selfName || assignee || '함께'
-    : assignee && assigneeChoices.includes(assignee)
-      ? assignee
-      : editing?.assignee && assigneeChoices.includes(editing.assignee)
-        ? editing.assignee
-        : '함께';
-
-  const personTone = (option: string) => {
-    if (option === '함께') return assigneeTone('함께');
-    const member = option === selfName ? self : option === partnerName ? partner : undefined;
-    return member ? themeTone(member.theme) : assigneeTone(option);
-  };
-
   const updateStart = (next: Date) =>
     setRange((prev) => ({
       start: next,
@@ -202,7 +186,7 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
     start,
     end,
     allDay,
-    assignee: resolvedAssignee,
+    assigneeId,
     asDday,
     tone,
     pinned,
@@ -276,18 +260,17 @@ function SheetForm({ initialDate, editing, pinned: pinnedInitially = false, onCl
 
         {showAssignees ? (
           <View style={styles.chips} accessibilityRole="radiogroup">
-            {assigneeChoices.map((option) => {
-              const selected = option === resolvedAssignee;
-              const person = personTone(option);
+            {assigneeChoices.map(({ id, label, tone: person }) => {
+              const selected = id === assigneeId;
               return (
                 <Pressable
-                  key={option}
-                  onPress={() => setAssignee(option)}
+                  key={id ?? 'shared'}
+                  onPress={() => setAssigneeId(id)}
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`${option}의 일정`}
+                  accessibilityLabel={`${label}의 일정`}
                   style={[styles.chip, selected && { backgroundColor: person.bg, borderColor: person.fg }]}>
-                  <Text style={[styles.chipLabel, selected && { color: person.fg }]}>{option}</Text>
+                  <Text style={[styles.chipLabel, selected && { color: person.fg }]}>{label}</Text>
                 </Pressable>
               );
             })}

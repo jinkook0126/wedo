@@ -12,7 +12,7 @@ if (!supabaseUrl || !supabaseKey) {
 
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    storage: localStorage,
+    storage: globalThis.localStorage,
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,

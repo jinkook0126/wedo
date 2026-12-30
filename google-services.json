@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "225477811119",
+    "project_id": "wedo-ab6ab",
+    "storage_bucket": "wedo-ab6ab.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:225477811119:android:37fa7315c9a8c924022d5a",
+        "android_client_info": {
+          "package_name": "com.ddodak.wedo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAG3FDv0EPAhObzLNSpwbcYyNzEnJ6zzgM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

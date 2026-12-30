@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,10 +23,10 @@ import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { celebrationsForYears } from '@/lib/celebrations';
-import { isSameDay, toDateKey } from '@/lib/date';
+import { daysBetween, fromDateKey, isSameDay, toDateKey } from '@/lib/date';
 import { yearsForMonth } from '@/lib/holiday';
 import { queryKeys } from '@/lib/query-keys';
-import { themeTone } from '@/lib/todo-due';
+import { calendarPeople } from '@/lib/calendar';
 
 function startOfToday() {
   const now = new Date();
@@ -45,7 +46,7 @@ function applyFilter(days: Record<string, CalendarDay>, filter: string | null) {
   return Object.fromEntries(
     Object.entries(days).map(([key, day]) => [
       key,
-      { ...day, events: (day.events ?? []).filter((event) => event.assignee === filter) },
+      { ...day, events: (day.events ?? []).filter((event) => (event.assigneeId ?? 'shared') === filter) },
     ]),
   );
 }
@@ -57,7 +58,7 @@ function calendarError() {
 export default function CalendarScreen() {
   const [today] = useState(startOfToday);
   const { days: countdowns } = useDays();
-  const { days, saveEvent: persistEvent, removeEvent } = useCalendarEvents();
+  const { daysForMonth, saveEvent: persistEvent, removeEvent } = useCalendarEvents();
   const { posts } = useStories();
   const { members, paired, userId } = useTodos();
   const { session } = useAuth();
@@ -77,13 +78,21 @@ export default function CalendarScreen() {
   ]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
-  const self = members.find((member) => member.userId === userId);
-  const partner = members.find((member) => member.userId !== userId);
-  const selfName = self?.nickname.trim() || profile.data?.nickname.trim() || '';
-  const partnerName = partner?.nickname.trim() || '';
-  const showFilters = paired && selfName.length > 0 && partnerName.length > 0;
-  const filters = showFilters ? ['함께', selfName, partnerName] : [];
-  const activeFilter = filter !== null && filters.includes(filter) ? filter : null;
+  const showFilters = paired && members.length > 1;
+  const filters = [{ id: 'shared', label: '함께', tone: toneColors.accent }, ...calendarPeople(members, userId)];
+  const activeFilter = showFilters && filters.some((entry) => entry.id === filter) ? filter : null;
+  const { reminderDate, reminderId } = useLocalSearchParams<{ reminderDate?: string; reminderId?: string }>();
+  const [openedReminder, setOpenedReminder] = useState<string>();
+  if (reminderDate && reminderId && openedReminder !== reminderId) {
+    setOpenedReminder(reminderId);
+    const date = fromDateKey(reminderDate);
+    if (toDateKey(date) === reminderDate) {
+      setCursor(startOfMonth(date));
+      setSelectedDate(date);
+      setFilter(null);
+    }
+  }
+  const days = useMemo(() => daysForMonth(cursor), [daysForMonth, cursor]);
   const daysWithStories = useMemo(() => {
     const next: Record<string, CalendarDay> = { ...days };
     for (const post of [...posts].reverse()) {
@@ -139,7 +148,17 @@ export default function CalendarScreen() {
 
   const openEdit = (event: CalendarEvent) => {
     setOverlay(null);
-    setEditing(event);
+    if (event.seriesStart) {
+      const start = fromDateKey(event.seriesStart);
+      const end = new Date(start);
+      if (event.span) {
+        const duration = daysBetween(fromDateKey(event.span.start), fromDateKey(event.span.end));
+        end.setDate(start.getDate() + duration);
+      }
+      setEditing({ ...event, span: { start: event.seriesStart, end: toDateKey(end) } });
+    } else {
+      setEditing(event);
+    }
     setSheetOpen(true);
   };
 
@@ -257,18 +276,17 @@ export default function CalendarScreen() {
         </View>
         {showFilters ? (
           <View style={styles.filters}>
-            {filters.map((option) => {
-              const selected = option === activeFilter;
-              const tone = option === '함께' ? toneColors.accent : themeTone(option === selfName ? self?.theme : partner?.theme);
+            {filters.map(({ id, label, tone }) => {
+              const selected = id === activeFilter;
               return (
                 <Pressable
-                  key={option}
-                  onPress={() => setFilter(selected ? null : option)}
+                  key={id}
+                  onPress={() => setFilter(selected ? null : id)}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`${option} 일정`}
+                  accessibilityLabel={`${label} 일정`}
                   style={[styles.chip, selected && { backgroundColor: tone.bg, borderColor: tone.fg }]}>
-                  <Text style={[styles.chipLabel, selected && { color: tone.fg }]}>{option}</Text>
+                  <Text style={[styles.chipLabel, selected && { color: tone.fg }]}>{label}</Text>
                 </Pressable>
               );
             })}
