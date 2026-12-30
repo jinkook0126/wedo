@@ -30,6 +30,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/images/notification-icon.png",
           "defaultChannel": "calendar"
         }
       ],
