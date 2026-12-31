@@ -4,6 +4,14 @@
       "developmentClient": true,
       "distribution": "internal"
     },
-    "production": {}
+    "production": {},
+    "production-apk": {
+      "extends": "production",
+      "distribution": "internal",
+      "environment": "production",
+      "android": {
+        "buildType": "apk"
+      }
+    }
   }
 }
