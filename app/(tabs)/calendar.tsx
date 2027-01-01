@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -23,7 +23,7 @@ import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { celebrationsForYears } from '@/lib/celebrations';
-import { daysBetween, fromDateKey, isSameDay, toDateKey } from '@/lib/date';
+import { daysBetween, fromDateKey, toDateKey } from '@/lib/date';
 import { yearsForMonth } from '@/lib/holiday';
 import { queryKeys } from '@/lib/query-keys';
 import { calendarPeople } from '@/lib/calendar';
@@ -123,11 +123,6 @@ export default function CalendarScreen() {
     [cursor],
   );
 
-  const selectedDateRef = useRef(selectedDate);
-  useLayoutEffect(() => {
-    selectedDateRef.current = selectedDate;
-  }, [selectedDate]);
-
   const closeSheet = () => {
     setSheetOpen(false);
     setEditing(null);
@@ -142,10 +137,10 @@ export default function CalendarScreen() {
 
   const selectDate = useCallback(
     (date: Date) => {
-      if (isSameDay(date, selectedDateRef.current)) openCreate();
-      else focusDate(date);
+      focusDate(date);
+      if (!visibleDays[toDateKey(date)]?.events?.length) openCreate();
     },
-    [focusDate, openCreate],
+    [focusDate, openCreate, visibleDays],
   );
 
   const openEdit = (event: CalendarEvent) => {
