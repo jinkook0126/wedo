@@ -89,6 +89,7 @@ function sameGrid(prev: Props, next: Props) {
     prev.year === next.year &&
     prev.month === next.month &&
     prev.days === next.days &&
+    prev.onSelectDate === next.onSelectDate &&
     prev.holidays === next.holidays &&
     prev.celebrations === next.celebrations &&
     prev.embedded === next.embedded &&

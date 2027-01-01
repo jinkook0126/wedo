@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import Animated, { FadeInDown, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,10 +74,16 @@ export default function CalendarScreen() {
   const titleRef = useRef<ViewInstance>(null);
   const [cursor, setCursor] = useState(() => startOfMonth(today));
   const [selectedDate, setSelectedDate] = useState(today);
+  const selectedKey = toDateKey(selectedDate);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const viewport = useRef({ offset: 0, height: 0, section: -1, card: -1, below: null as boolean | null });
-  const [scheduleBelow, setScheduleBelow] = useState<boolean | null>(null);
+  const viewport = useRef({ key: selectedKey, offset: 0, height: 0, section: -1, card: -1, below: null as boolean | null });
+  const [schedule, setSchedule] = useState<{ key: string; below: boolean } | null>(null);
+  useLayoutEffect(() => {
+    // Preserve scroll position, but wait for both measurements from this date.
+    Object.assign(viewport.current, { key: selectedKey, section: -1, card: -1, below: null });
+  }, [selectedKey]);
   const updateViewport = useCallback((change: Partial<Pick<typeof viewport.current, 'offset' | 'height' | 'section' | 'card'>>) => {
+    if (viewport.current.key !== selectedKey) return;
     const metrics = Object.assign(viewport.current, change);
     const { offset, height, section, card } = metrics;
     if (!height || section < 0 || card < 0) return;
@@ -85,9 +91,9 @@ export default function CalendarScreen() {
     const below = offset + height < section + card + 44;
     if (below !== metrics.below) {
       metrics.below = below;
-      setScheduleBelow(below);
+      setSchedule({ key: selectedKey, below });
     }
-  }, []);
+  }, [selectedKey]);
   const [filter, setFilter] = useState<string | null>(null);
   const refreshUserId = session?.user.id ?? '';
   useRefreshOnFocus([
@@ -215,6 +221,12 @@ export default function CalendarScreen() {
     [focusDate, openCreate, openEdit, saving, selectedDate, setOverlay, visibleDays],
   );
 
+  const finishMutation = () => {
+    closeSheet();
+    swipeBase.current = null;
+    setPagerRevision((revision) => revision + 1);
+  };
+
   const saveEvent = async (draft: SavedEvent) => {
     setSaving(true);
     try {
@@ -225,17 +237,14 @@ export default function CalendarScreen() {
     } finally {
       setSaving(false);
     }
-    closeSheet();
-    swipeBase.current = null;
+    finishMutation();
     focusDate(draft.start);
-    // Reset the pager gesture state after the native sheet closes.
-    setPagerRevision((revision) => revision + 1);
     return true;
   };
 
   const deleteEvent = (event: CalendarEvent) => {
     void removeEvent(event.id, event.ddayId)
-      .then(() => closeSheet())
+      .then(finishMutation)
       .catch(calendarError);
   };
 
@@ -304,9 +313,10 @@ export default function CalendarScreen() {
     });
   };
 
-  const selectedKey = toDateKey(selectedDate);
   const selectedDay = visibleDays[selectedKey];
   const eventCount = selectedDay?.events?.length ?? 0;
+  if (schedule && schedule.key !== selectedKey) setSchedule(null);
+  const scheduleBelow = schedule?.key === selectedKey ? schedule.below : null;
   const [seenDate, setSeenDate] = useState<string | null>(null);
   // Only changing dates resets the shortcut after the list has been seen.
   if (seenDate !== selectedKey) {
@@ -371,7 +381,7 @@ export default function CalendarScreen() {
         ) : null}
         </View>
         <CalendarMonthPager
-          key={pagerRevision}
+          revision={pagerRevision}
           year={cursor.getFullYear()}
           month={cursor.getMonth()}
           days={visibleDays}
@@ -383,7 +393,7 @@ export default function CalendarScreen() {
           holidays={holidays}
           celebrations={celebrations}
         />
-        <View onLayout={({ nativeEvent }) => updateViewport({ section: nativeEvent.layout.y })}>
+        <View key={selectedKey} onLayout={({ nativeEvent }) => updateViewport({ section: nativeEvent.layout.y })}>
           <DaySchedule
             date={selectedDate}
             day={selectedDay}

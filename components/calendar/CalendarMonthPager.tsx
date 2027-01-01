@@ -41,7 +41,15 @@ function shiftMonth(year: number, month: number, delta: number): Month {
   return { year: next.getFullYear(), month: next.getMonth() };
 }
 
-export function CalendarMonthPager({
+// Keep the measured width when resetting swipe state after a calendar mutation.
+export function CalendarMonthPager({ revision, ...props }: Props & { revision: number }) {
+  const [pageWidth, setPageWidth] = useState(0);
+  return <MonthPager key={revision} {...props} pageWidth={pageWidth} setPageWidth={setPageWidth} />;
+}
+
+function MonthPager({
+  pageWidth,
+  setPageWidth,
   year,
   month,
   days,
@@ -52,8 +60,7 @@ export function CalendarMonthPager({
   today = new Date(),
   holidays = {},
   celebrations = EMPTY_CELEBRATIONS,
-}: Props) {
-  const [pageWidth, setPageWidth] = useState(0);
+}: Props & { pageWidth: number; setPageWidth: (width: number) => void }) {
   const [swipeFrom, setSwipeFrom] = useState<Month | null>(null);
   const [cover, setCover] = useState<Month | null>(null);
   const swipeFromRef = useRef<Month | null>(null);
