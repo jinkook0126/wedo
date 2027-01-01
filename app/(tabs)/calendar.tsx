@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
+import Animated, { FadeInDown, FadeOut } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddEventSheet, type SavedEvent } from '@/components/calendar/AddEventSheet';
@@ -23,10 +24,16 @@ import { useCoupleDate } from '@/hooks/useCoupleDate';
 import { useProfile } from '@/hooks/useProfile';
 import { useRefreshOnFocus } from '@/hooks/useRefreshOnFocus';
 import { celebrationsForYears } from '@/lib/celebrations';
-import { daysBetween, fromDateKey, toDateKey } from '@/lib/date';
+import { daysBetween, fromDateKey, isSameDay, toDateKey } from '@/lib/date';
 import { yearsForMonth } from '@/lib/holiday';
 import { queryKeys } from '@/lib/query-keys';
 import { calendarPeople } from '@/lib/calendar';
+
+const scheduleEnter = FadeInDown.duration(200).withInitialValues({
+  opacity: 0,
+  transform: [{ translateY: 8 }],
+});
+const scheduleExit = FadeOut.duration(150);
 
 function startOfToday() {
   const now = new Date();
@@ -67,16 +74,32 @@ export default function CalendarScreen() {
   const titleRef = useRef<ViewInstance>(null);
   const [cursor, setCursor] = useState(() => startOfMonth(today));
   const [selectedDate, setSelectedDate] = useState(today);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const viewport = useRef({ offset: 0, height: 0, section: -1, card: -1, below: null as boolean | null });
+  const [scheduleBelow, setScheduleBelow] = useState<boolean | null>(null);
+  const updateViewport = useCallback((change: Partial<Pick<typeof viewport.current, 'offset' | 'height' | 'section' | 'card'>>) => {
+    const metrics = Object.assign(viewport.current, change);
+    const { offset, height, section, card } = metrics;
+    if (!height || section < 0 || card < 0) return;
+    // Keep the shortcut until the first event is readable, even with extra holiday headings.
+    const below = offset + height < section + card + 44;
+    if (below !== metrics.below) {
+      metrics.below = below;
+      setScheduleBelow(below);
+    }
+  }, []);
   const [filter, setFilter] = useState<string | null>(null);
   const refreshUserId = session?.user.id ?? '';
   useRefreshOnFocus([
     queryKeys.profile(refreshUserId),
     queryKeys.calendar(refreshUserId),
+    queryKeys.stories(refreshUserId),
     queryKeys.ddays(refreshUserId),
     queryKeys.todos(refreshUserId),
     queryKeys.birthdays(refreshUserId),
   ]);
   const [saving, setSaving] = useState(false);
+  const [pagerRevision, setPagerRevision] = useState(0);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const showFilters = paired && members.length > 1;
@@ -135,15 +158,7 @@ export default function CalendarScreen() {
     setSheetOpen(true);
   }, [saving, setOverlay]);
 
-  const selectDate = useCallback(
-    (date: Date) => {
-      focusDate(date);
-      if (!visibleDays[toDateKey(date)]?.events?.length) openCreate();
-    },
-    [focusDate, openCreate, visibleDays],
-  );
-
-  const openEdit = (event: CalendarEvent) => {
+  const openEdit = useCallback((event: CalendarEvent) => {
     if (saving) return;
     setOverlay(null);
     if (event.seriesStart) {
@@ -158,7 +173,47 @@ export default function CalendarScreen() {
       setEditing(event);
     }
     setSheetOpen(true);
-  };
+  }, [saving, setOverlay]);
+
+  const selectDate = useCallback(
+    (date: Date) => {
+      if (!isSameDay(date, selectedDate)) return focusDate(date);
+      if (saving) return;
+      const events = visibleDays[toDateKey(date)]?.events;
+      if (!events?.length) return openCreate();
+
+      const dismiss = () => setOverlay(null);
+      setOverlay(
+        <View style={styles.backdrop} accessibilityViewIsModal onAccessibilityEscape={dismiss}>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={dismiss} />
+          <View style={styles.popup}>
+            <Text style={typography.heading}>{date.getMonth() + 1}월 {date.getDate()}일</Text>
+            <Pressable accessibilityRole="button" onPress={openCreate}
+              style={({ pressed }) => [styles.choice, styles.createChoice, pressed && styles.dim]}>
+              <Text style={[typography.body, { color: palette.ink }]}>＋ 새 일정 추가</Text>
+            </Pressable>
+            <Text style={[typography.caption, { color: palette.muted }]}>수정할 일정 선택</Text>
+            <ScrollView style={{ flexShrink: 1 }} bounces={false}>
+              {events.map((event) => (
+                <Pressable key={event.id} accessibilityRole="button"
+                  accessibilityLabel={`${event.title} 수정`} onPress={() => openEdit(event)}
+                  style={({ pressed }) => [styles.choice, pressed && styles.dim]}>
+                  <View style={[styles.dot, { backgroundColor: (event.assigneeTone ?? toneColors[event.tone]).fg }]} />
+                  <Text style={[typography.body, { flex: 1 }]} numberOfLines={2}>{event.title}</Text>
+                  {event.time && <Text style={typography.caption}>{event.time}</Text>}
+                  <AppIcon name="chevronRight" size={14} color={palette.muted} />
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={dismiss} style={styles.cancel}>
+              <Text style={typography.body}>취소</Text>
+            </Pressable>
+          </View>
+        </View>,
+      );
+    },
+    [focusDate, openCreate, openEdit, saving, selectedDate, setOverlay, visibleDays],
+  );
 
   const saveEvent = async (draft: SavedEvent) => {
     setSaving(true);
@@ -171,7 +226,10 @@ export default function CalendarScreen() {
       setSaving(false);
     }
     closeSheet();
+    swipeBase.current = null;
     focusDate(draft.start);
+    // Reset the pager gesture state after the native sheet closes.
+    setPagerRevision((revision) => revision + 1);
     return true;
   };
 
@@ -246,9 +304,24 @@ export default function CalendarScreen() {
     });
   };
 
+  const selectedKey = toDateKey(selectedDate);
+  const selectedDay = visibleDays[selectedKey];
+  const eventCount = selectedDay?.events?.length ?? 0;
+  const [seenDate, setSeenDate] = useState<string | null>(null);
+  // Only changing dates resets the shortcut after the list has been seen.
+  if (seenDate !== selectedKey) {
+    if (eventCount > 0 && scheduleBelow === false) setSeenDate(selectedKey);
+    else if (seenDate !== null) setSeenDate(null);
+  }
+  const scheduleLabel = `${selectedDate.getDate()}일 일정 ${eventCount}개`;
+
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView
+        ref={scrollRef}
+        onLayout={({ nativeEvent }) => updateViewport({ height: nativeEvent.layout.height })}
+        onScroll={({ nativeEvent }) => updateViewport({ offset: Math.max(0, nativeEvent.contentOffset.y) })}
+        scrollEventThrottle={32}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setOverlay(null)}>
@@ -298,6 +371,7 @@ export default function CalendarScreen() {
         ) : null}
         </View>
         <CalendarMonthPager
+          key={pagerRevision}
           year={cursor.getFullYear()}
           month={cursor.getMonth()}
           days={visibleDays}
@@ -309,16 +383,34 @@ export default function CalendarScreen() {
           holidays={holidays}
           celebrations={celebrations}
         />
-        <DaySchedule
-          date={selectedDate}
-          day={visibleDays[toDateKey(selectedDate)]}
-          holidayName={holidays[toDateKey(selectedDate)]}
-          celebrations={celebrations[toDateKey(selectedDate)]}
-          filtered={activeFilter !== null}
-          onPressEvent={openEdit}
-        />
+        <View onLayout={({ nativeEvent }) => updateViewport({ section: nativeEvent.layout.y })}>
+          <DaySchedule
+            date={selectedDate}
+            day={selectedDay}
+            onCardLayout={(card) => updateViewport({ card })}
+            holidayName={holidays[toDateKey(selectedDate)]}
+            celebrations={celebrations[toDateKey(selectedDate)]}
+            filtered={activeFilter !== null}
+            onPressEvent={openEdit}
+          />
+        </View>
       </ScrollView>
 
+      {eventCount > 0 && scheduleBelow && seenDate !== selectedKey && (
+        <Animated.View entering={scheduleEnter} exiting={scheduleExit} style={styles.schedulePosition}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${scheduleLabel} 보기`}
+            onPress={() => scrollRef.current?.scrollTo({
+              y: Math.max(0, viewport.current.section - spacing.section),
+              animated: true,
+            })}
+            style={({ pressed }) => [styles.scheduleButton, pressed && styles.dim]}>
+            <Text numberOfLines={1} style={styles.scheduleLabel}>{scheduleLabel}</Text>
+            <AppIcon name="arrowDown" color={palette.surface} size={15} />
+          </Pressable>
+        </Animated.View>
+      )}
       <FloatingAddButton onPress={openCreate} accessibilityLabel="일정 추가" />
 
       <AddEventSheet
@@ -355,6 +447,37 @@ function NavButton({ icon, label, onPress }: NavButtonProps) {
 }
 
 const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(29,35,38,0.32)',
+  },
+  popup: {
+    width: '86%', maxWidth: 360, maxHeight: '82%', padding: 20, paddingBottom: 6,
+    borderRadius: radius.lg, backgroundColor: palette.surface,
+  },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, paddingVertical: 10 },
+  createChoice: { backgroundColor: palette.soft, borderRadius: radius.md, paddingHorizontal: 14, marginVertical: 14 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  dim: { opacity: 0.55 },
+  cancel: {
+    minHeight: 48, alignItems: 'center', justifyContent: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line,
+  },
+  schedulePosition: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: 36,
+    maxWidth: '48%',
+  },
+  scheduleButton: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    backgroundColor: '#343938',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  scheduleLabel: { ...typography.body, color: palette.surface, flexShrink: 1 },
   safe: {
     flex: 1,
     backgroundColor: palette.bg,

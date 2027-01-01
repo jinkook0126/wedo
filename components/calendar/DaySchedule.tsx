@@ -16,6 +16,7 @@ type Props = {
   holidayName?: string;
   celebrations?: Celebration[];
   filtered?: boolean;
+  onCardLayout?: (top: number) => void;
   onPressEvent: (event: CalendarEvent) => void;
 };
 
@@ -40,6 +41,7 @@ export function DaySchedule({
   holidayName,
   celebrations = EMPTY_CELEBRATIONS,
   filtered = false,
+  onCardLayout,
   onPressEvent,
 }: Props) {
   const { posts } = useStories();
@@ -77,7 +79,7 @@ export function DaySchedule({
         ) : null}
       </View>
 
-      <View style={styles.card}>
+      <View style={styles.card} onLayout={({ nativeEvent }) => onCardLayout?.(nativeEvent.layout.y)}>
         {isEmpty && (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>
