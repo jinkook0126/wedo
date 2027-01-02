@@ -27,6 +27,7 @@ export const initialTags: StoryTag[] = [
 ];
 
 export type StoryComment = {
+  userId?: string;
   id: string;
   author: string;
   avatar?: string;

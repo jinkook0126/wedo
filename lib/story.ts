@@ -152,6 +152,7 @@ export function mapStoryPost(
   }));
   const comments: StoryComment[] = sortComments(row.story_comments ?? []).map((comment) => ({
     id: comment.id,
+    userId: comment.user_id,
     author: nicknames.get(comment.user_id) ?? '',
     avatar: avatars.get(comment.user_id) ?? '',
     text: comment.body,
@@ -439,3 +440,15 @@ export async function createStoryComment(userId: string, storyId: string, body: 
 }
 
 export { STORY_BUCKET, STORY_SELECT };
+
+export async function changeStoryComment(userId: string, storyId: string, id: string, text: string | null) {
+  const comments = supabase.from('story_comments');
+  const mutation = text === null ? comments.delete() : comments.update({ body: text });
+  const { error } = await mutation
+    .eq('id', id)
+    .eq('story_id', storyId)
+    .eq('user_id', userId)
+    .select('id')
+    .single();
+  if (error) throw error;
+}

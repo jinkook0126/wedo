@@ -56,6 +56,8 @@ export function StoryActionsMenu({ anchor, frame, onClose, onEdit, onDelete }: M
 }
 
 type OpenOptions = {
+  onEdit?: () => void;
+  onDelete?: () => void;
   onDeleted?: () => void;
 };
 
@@ -82,10 +84,12 @@ export function useStoryMenu() {
             onClose={close}
             onEdit={() => {
               close();
+              if (options?.onEdit) return options.onEdit();
               router.push({ pathname: '/story/edit', params: { id: postId } });
             }}
             onDelete={() => {
               close();
+              if (options?.onDelete) return options.onDelete();
               Alert.alert('스토리를 삭제할까요?', undefined, [
                 { text: '취소', style: 'cancel' },
                 {

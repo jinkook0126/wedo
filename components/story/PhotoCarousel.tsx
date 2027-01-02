@@ -14,11 +14,12 @@ import { palette, radius, typography } from '@/constants/theme';
 
 type Props = {
   photos: string[];
-  onPressPhoto?: () => void;
+  photoLabel?: string;
+  onPressPhoto?: (index: number) => void;
   rounded?: boolean;
 };
 
-export function PhotoCarousel({ photos, onPressPhoto, rounded = true }: Props) {
+export function PhotoCarousel({ photos, onPressPhoto, photoLabel = '스토리 보기', rounded = true }: Props) {
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
 
@@ -50,9 +51,9 @@ export function PhotoCarousel({ photos, onPressPhoto, rounded = true }: Props) {
             return (
               <Pressable
                 key={i}
-                onPress={onPressPhoto}
+                onPress={() => onPressPhoto(i)}
                 accessibilityRole="button"
-                accessibilityLabel="스토리 보기">
+                accessibilityLabel={photoLabel}>
                 {image}
               </Pressable>
             );

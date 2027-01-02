@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
+  Platform,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -15,17 +16,23 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAuth } from '@/components/auth/AuthProvider';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { commentStamp, storyDetailDate } from '@/constants/story-data';
 import { palette, radius } from '@/constants/theme';
 
 import { PersonAvatar } from './PersonAvatar';
+import { PhotoGallery } from './PhotoGallery';
 import { PhotoCarousel } from './PhotoCarousel';
 import { useStoryMenu } from './StoryActionsMenu';
 import { useStories } from './StoriesProvider';
 
 export function StoryDetail({ postId }: { postId: string }) {
-  const { posts, tags, addComment, loading } = useStories();
+  const { session } = useAuth();
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null);
+  const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { posts, tags, addComment, changeComment, loading } = useStories();
   const { openMenu, closeMenu } = useStoryMenu();
   const insets = useSafeAreaInsets();
   const post = posts.find((item) => item.id === postId);
@@ -56,30 +63,55 @@ export function StoryDetail({ postId }: { postId: string }) {
   if (!post) return null;
 
   const meta = [post.place, storyDetailDate(post.date)].filter(Boolean).join(' · ');
-  const canSend = draft.trim().length > 0;
+  const value = edit?.text ?? draft;
+  const canSend = !busy && value.trim().length > 0;
+  const bottom = Platform.OS === 'android' ? insets.bottom + 16 : Math.max(insets.bottom, 8);
 
   const scrollToComments = () => {
     requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
   };
 
-  const submit = () => {
-    const text = draft.trim();
-    if (!text) return;
-    void addComment(post.id, text)
-      .then(() => {
+  const submit = async () => {
+    if (!canSend) return;
+    setBusy(true);
+    try {
+      if (edit) {
+        await changeComment(postId, edit.id, value.trim());
+        setEdit(null);
+      } else {
+        await addComment(postId, value.trim());
         setDraft('');
         scrollToComments();
-      })
-      .catch(() => {
-        Alert.alert('댓글을 남기지 못했어요', '잠시 후 다시 시도해 주세요');
-      });
+      }
+    } catch {
+      Alert.alert(edit ? '댓글을 수정하지 못했어요' : '댓글을 남기지 못했어요', '잠시 후 다시 시도해 주세요');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDelete = (id: string) => {
+    Alert.alert('댓글을 삭제할까요?', '삭제한 댓글은 복구할 수 없어요.', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '삭제',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await changeComment(postId, id, null);
+          } catch {
+            Alert.alert('댓글을 삭제하지 못했어요', '잠시 후 다시 시도해 주세요');
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
   };
 
   const showMenu = () => {
-    const node = moreRef.current as (ViewInstance & {
-      measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void;
-    }) | null;
-    node?.measureInWindow?.((x, y, width, height) =>
+    measureButton(moreRef.current, (x, y, width, height) =>
       openMenu(post.id, { x, y, width, height }, {
         onDeleted: () => {
           removed.current = true;
@@ -128,7 +160,15 @@ export function StoryDetail({ postId }: { postId: string }) {
             </View>
           </View>
 
-          <PhotoCarousel photos={post.photos} rounded={false} />
+          <PhotoCarousel
+            photos={post.photos}
+            rounded={false}
+            photoLabel="사진 크게 보기"
+            onPressPhoto={(index) => {
+              Keyboard.dismiss();
+              setPhotoIndex(index);
+            }}
+          />
 
           <View style={styles.body}>
             {tag ? <Text style={styles.tag}>#{tag.label}</Text> : null}
@@ -148,6 +188,17 @@ export function StoryDetail({ postId }: { postId: string }) {
                       </Text>
                       <Text style={styles.stamp}>{commentStamp(comment.createdAt)}</Text>
                     </View>
+                    {session && comment.userId === session.user.id && !edit && (
+                      <CommentMore
+                        disabled={busy}
+                        onOpen={(x, y, width, height) =>
+                          openMenu(post.id, { x, y, width, height }, {
+                            onEdit: () => setEdit({ id: comment.id, text: comment.text }),
+                            onDelete: () => confirmDelete(comment.id),
+                          })
+                        }
+                      />
+                    )}
                   </View>
                 ))}
               </View>
@@ -155,13 +206,21 @@ export function StoryDetail({ postId }: { postId: string }) {
           </View>
         </ScrollView>
 
-        <View style={[styles.composer, { paddingBottom: keyboardOpen ? 8 : Math.max(insets.bottom, 8) }]}>
+        <View style={[styles.composer, { paddingBottom: keyboardOpen ? 8 : bottom }]}>
+          {edit && (
+            <Pressable disabled={busy} onPress={() => setEdit(null)} accessibilityRole="button" hitSlop={6}>
+              <Text style={styles.tag}>취소</Text>
+            </Pressable>
+          )}
           <TextInput
-            value={draft}
-            onChangeText={setDraft}
+            key={edit?.id ?? 'new'}
+            autoFocus={!!edit}
+            editable={!busy}
+            value={value}
+            onChangeText={(text) => edit ? setEdit({ ...edit, text }) : setDraft(text)}
             onFocus={scrollToComments}
             onSubmitEditing={submit}
-            placeholder="댓글을 남겨 보세요"
+            placeholder={edit ? '댓글 수정' : '댓글을 남겨 보세요'}
             placeholderTextColor={palette.muted}
             returnKeyType="send"
             maxLength={200}
@@ -171,18 +230,49 @@ export function StoryDetail({ postId }: { postId: string }) {
             onPress={submit}
             disabled={!canSend}
             accessibilityRole="button"
-            accessibilityLabel="댓글 남기기"
+            accessibilityLabel={edit ? '댓글 수정 저장' : '댓글 남기기'}
             accessibilityState={{ disabled: !canSend }}
             style={({ pressed }) => [styles.send, canSend && styles.sendOn, pressed && canSend && styles.pressed]}>
-            <AppIcon name="arrowUp" color={canSend ? '#FFFFFF' : palette.muted} size={16} />
+            <AppIcon name={edit ? 'check' : 'arrowUp'} color={canSend ? '#FFFFFF' : palette.muted} size={16} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      {photoIndex !== null && post.photos.length > 0 && (
+        <PhotoGallery photos={post.photos} initialIndex={photoIndex} onClose={() => setPhotoIndex(null)} />
+      )}
     </SafeAreaView>
   );
 }
 
+type MeasureCallback = (x: number, y: number, width: number, height: number) => void;
+
+function measureButton(view: ViewInstance | null, callback: MeasureCallback) {
+  const node = view as (ViewInstance & { measureInWindow?: (fn: MeasureCallback) => void }) | null;
+  node?.measureInWindow?.(callback);
+}
+
+function CommentMore({ disabled, onOpen }: { disabled: boolean; onOpen: MeasureCallback }) {
+  const ref = useRef<ViewInstance>(null);
+  return (
+    <View ref={ref} collapsable={false}>
+      <Pressable
+        disabled={disabled}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel="댓글 더보기"
+        style={styles.commentMore}
+        onPress={() => measureButton(ref.current, onOpen)}>
+        <AppIcon name="more" color={palette.muted} size={20} />
+      </Pressable>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  commentMore: {
+    padding: 8,
+    transform: [{ rotate: '90deg' }],
+  },
   safe: {
     flex: 1,
     backgroundColor: palette.bg,

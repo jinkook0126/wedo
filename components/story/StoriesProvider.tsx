@@ -8,6 +8,7 @@ import {
   createStory,
   createStoryAlbum,
   createStoryComment,
+  changeStoryComment,
   deleteStory,
   fetchCommentAuthor,
   fetchStoryState,
@@ -28,6 +29,7 @@ type StoriesContextValue = {
   addPost: (draft: StoryDraft) => Promise<string>;
   updatePost: (id: string, draft: StoryDraft) => Promise<void>;
   removePost: (id: string) => Promise<void>;
+  changeComment: (postId: string, commentId: string, text: string | null) => Promise<void>;
   addComment: (id: string, text: string) => Promise<void>;
   addTag: (label: string) => Promise<string>;
   touchTag: (id: string) => void;
@@ -116,6 +118,24 @@ export function StoriesProvider({ children }: { children: ReactNode }) {
     [queryClient, userId, write],
   );
 
+  const changeComment = useCallback(
+    async (postId: string, commentId: string, text: string | null) => {
+      if (!userId) throw new Error('signed out');
+      await changeStoryComment(userId, postId, commentId, text);
+      write((state) => ({
+        ...state,
+        posts: state.posts.map((post) => {
+          if (post.id !== postId) return post;
+          const comments = text === null
+            ? post.comments.filter((comment) => comment.id !== commentId)
+            : post.comments.map((comment) => comment.id === commentId ? { ...comment, text } : comment);
+          return { ...post, comments };
+        }),
+      }));
+    },
+    [userId, write],
+  );
+
   const addComment = useCallback(
     async (id: string, text: string) => {
       if (!userId) throw new Error('signed out');
@@ -131,6 +151,7 @@ export function StoriesProvider({ children }: { children: ReactNode }) {
                   ...post.comments,
                   {
                     id: comment.id,
+                    userId,
                     author: author.nickname,
                     avatar: author.avatar,
                     text: comment.body,
@@ -179,10 +200,11 @@ export function StoriesProvider({ children }: { children: ReactNode }) {
       updatePost,
       removePost,
       addComment,
+      changeComment,
       addTag,
       touchTag,
     }),
-    [addComment, addPost, addTag, posts, query.isError, query.isLoading, reload, removePost, tags, touchTag, updatePost, userId],
+    [addComment, changeComment, addPost, addTag, posts, query.isError, query.isLoading, reload, removePost, tags, touchTag, updatePost, userId],
   );
 
   return <StoriesContext.Provider value={value}>{children}</StoriesContext.Provider>;
