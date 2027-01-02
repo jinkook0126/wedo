@@ -75,7 +75,6 @@ export default function LoginScreen() {
         <View style={styles.logo}>
           <AppIcon name="heartFill" color="#FFFFFF" size={36} />
         </View>
-        <Text style={styles.title}>우리의 소소한 일상</Text>
       </View>
 
       <View style={styles.footer}>
@@ -110,7 +109,6 @@ export default function LoginScreen() {
             </Pressable>
           );
         })}
-        <Text style={styles.notice}>계속하면 이용약관과 개인정보처리방침에{'\n'}동의하는 것으로 간주돼요</Text>
       </View>
     </SafeAreaView>
   );
@@ -140,13 +138,6 @@ const styles = StyleSheet.create({
     backgroundColor: palette.accent,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    lineHeight: 28,
-    letterSpacing: -0.4,
-    color: palette.ink,
   },
   footer: {
     paddingHorizontal: 24,
@@ -178,14 +169,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 22,
     letterSpacing: -0.2,
-  },
-  notice: {
-    marginTop: 4,
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 18,
-    textAlign: 'center',
-    color: palette.muted,
   },
   pressed: {
     opacity: 0.72,
