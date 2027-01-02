@@ -1,9 +1,9 @@
+import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
-  Image,
   Pressable,
   ScrollView,
   Share,
@@ -18,9 +18,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useAuth } from '@/components/auth/AuthProvider';
-import { DateTimeField } from '@/components/calendar/DateTimeField';
 import { CoverCropModal } from '@/components/home/CoverCropModal';
 import { InviteShareSheet } from '@/components/home/InviteShareSheet';
+import { Avatar, DateEditor, Group, Row, settingsStyles } from '@/components/ui/Settings';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormSheet, SheetField, SheetInput, SheetLayout } from '@/components/ui/FormSheet';
 import { palette, profileThemeColor, radius, shadow, spacing, profileThemes, type ProfileThemeId } from '@/constants/theme';
@@ -35,7 +35,7 @@ import {
   generateInviteCode,
   type InviteShareSettings,
 } from '@/lib/invite';
-import { fetchMyShareSettings, updateMyShareSettings } from '@/lib/share';
+import { fetchMyShareSettings } from '@/lib/share';
 import { coupleQueryKeys, queryKeys } from '@/lib/query-keys';
 import { supabase } from '@/lib/supabase';
 
@@ -84,7 +84,7 @@ async function uploadAvatar(userId: string, uri: string, mimeHint: string | null
   return path;
 }
 
-type Editor = 'nickname' | 'birthday' | 'since' | null;
+type Editor = 'nickname' | 'birthday' | null;
 
 function normalizeCode(value: string) {
   return value.replace(/[\s·.\-]/g, '').toUpperCase();
@@ -185,10 +185,8 @@ export default function MyPageScreen() {
   const [inviteCode, setInviteCode] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
   const [connectShareOpen, setConnectShareOpen] = useState(false);
-  const [settingsShareOpen, setSettingsShareOpen] = useState(false);
   const [inviteShares, setInviteShares] = useState<InviteShareSettings | null>(null);
   const [connectShares, setConnectShares] = useState<InviteShareSettings | null>(null);
-  const [settingsShares, setSettingsShares] = useState<InviteShareSettings | null>(null);
   const [editor, setEditor] = useState<Editor>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
   const [coverMenu, setCoverMenu] = useState(false);
@@ -200,30 +198,8 @@ export default function MyPageScreen() {
   const coupleId = profile?.coupleId;
   const coupleDate = useCoupleDate(coupleId);
   const since = coupleDate.data ? parseDateKey(coupleDate.data) : null;
-  const [savingSince, setSavingSince] = useState(false);
-
-  const saveSince = async (value: Date) => {
-    if (!coupleId || savingSince) return;
-    setSavingSince(true);
-    setEditor(null);
-    try {
-      const { data, error } = await supabase
-        .from('couples')
-        .update({ started_on: dateOnly(value) })
-        .eq('id', coupleId)
-        .select('started_on')
-        .single();
-      if (error) throw error;
-      const queryKey = queryKeys.coupleDate(coupleId);
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData(queryKey, data.started_on);
-    } catch {
-      Alert.alert('사귄 날짜를 저장하지 못했어요', '잠시 후 다시 시도해 주세요.');
-    } finally {
-      setSavingSince(false);
-    }
-  };
   const paired = Boolean(profile?.paired);
+
   const partnerName = paired ? profile?.partner?.nickname.trim() || '상대' : null;
   const partnerPhoto = profile?.partner?.photoUrl ?? null;
   const partnerColor = profileThemeColor(profile?.partner?.theme);
@@ -245,17 +221,18 @@ export default function MyPageScreen() {
   useRefreshOnFocus(session?.user.id ? [queryKeys.profile(session.user.id)] : []);
 
   useEffect(() => {
+    if (paired) return;
     let cancelled = false;
     void fetchActiveInviteCode()
       .then((invite) => {
-        if (!cancelled && invite) setInviteCode(invite.code);
+        if (!cancelled) setInviteCode(invite?.code ?? '');
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
     };
-  }, []);
+  }, [paired]);
 
   const refreshProfile = (userId: string) => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.profile(userId) });
@@ -424,13 +401,6 @@ export default function MyPageScreen() {
     });
   };
 
-  const openShareSettings = () => {
-    loadShareSettings((shares) => {
-      setSettingsShares(shares);
-      setSettingsShareOpen(true);
-    });
-  };
-
   const connect = () => {
     const next = normalizeCode(code);
     if (!next) return;
@@ -531,22 +501,6 @@ export default function MyPageScreen() {
           ) : (
             <SwitchRow label="일정 알림" value={push.enabled} disabled={push.busy} onValueChange={push.toggle} />
           ))}
-          <Row label="데이터 공유" value="변경" onPress={openShareSettings} />
-          {partnerName ? (
-            <Row
-              label="사귄 날짜"
-              value={
-                savingSince ? '저장 중'
-                  : coupleDate.isPending ? '불러오는 중'
-                  : coupleDate.isError ? '다시 불러오기'
-                  : since ? formatDotDate(since) : '선택 안 함'
-              }
-              onPress={() => {
-                if (coupleDate.isError) void coupleDate.refetch();
-                else if (!savingSince && !coupleDate.isPending) setEditor('since');
-              }}
-            />
-          ) : null}
           <Row label="데이터 내보내기" onPress={exportData} last />
         </Group>
 
@@ -571,27 +525,6 @@ export default function MyPageScreen() {
           const invite = await generateInviteCode(shares);
           setInviteCode(invite.code);
           setCopied(false);
-        }}
-      />
-
-      <InviteShareSheet
-        visible={settingsShareOpen}
-        onClose={() => {
-          setSettingsShareOpen(false);
-          setSettingsShares(null);
-        }}
-        confirmLabel="저장"
-        pendingLabel="저장 중"
-        errorTitle="공유 설정을 저장하지 못했어요"
-        errorMessage="잠시 후 다시 시도해 주세요."
-        initialShares={settingsShares ?? undefined}
-        onConfirm={async (shares) => {
-          const userId = session?.user.id;
-          if (!userId) throw new Error('signed out');
-          await updateMyShareSettings(userId, shares);
-          for (const queryKey of coupleQueryKeys(userId)) {
-            void queryClient.invalidateQueries({ queryKey });
-          }
         }}
       />
 
@@ -661,14 +594,6 @@ export default function MyPageScreen() {
             }}
           />
         ) : null}
-        {editor === 'since' && paired ? (
-          <DateEditor
-            title="사귄 날짜"
-            initial={since ?? new Date()}
-            onClose={() => setEditor(null)}
-            onSave={saveSince}
-          />
-        ) : null}
         {editor === 'birthday' ? (
           <DateEditor
             title="생일"
@@ -730,13 +655,18 @@ function ProfileHeader({
 
 function PartnerCard({ name, color, photo }: { name: string; color: string; photo: string | null }) {
   return (
-    <View accessible accessibilityLabel={`${name}, 연결됨`} style={styles.partnerCard}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, 연결됨, 커플 설정`}
+      onPress={() => router.push('/couple-settings')}
+      style={({ pressed }) => [styles.partnerCard, pressed && styles.pressed]}>
       <Avatar size={44} color={color} uri={photo} />
       <View style={styles.partnerText}>
         <Text style={styles.partnerName}>{name}</Text>
         <Text style={styles.partnerStatus}>연결됨</Text>
       </View>
-    </View>
+      <AppIcon name="chevronRight" size={20} color={palette.muted} />
+    </Pressable>
   );
 }
 
@@ -835,15 +765,6 @@ function InviteCard({
   );
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View style={styles.group}>
-      <Text style={styles.groupLabel}>{label}</Text>
-      <View style={styles.card}>{children}</View>
-    </View>
-  );
-}
-
 function StaticRow({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <View
@@ -862,34 +783,6 @@ function StaticRow({ label, value, note }: { label: string; value: string; note?
         ) : null}
       </View>
     </View>
-  );
-}
-
-function Row({
-  label,
-  value,
-  onPress,
-  last,
-  chevron = true,
-}: {
-  label: string;
-  value?: string;
-  onPress: () => void;
-  last?: boolean;
-  chevron?: boolean;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={value ? `${label}, ${value}` : label}
-      style={({ pressed }) => [styles.row, !last && styles.rowLine, pressed && styles.pressed]}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <View style={styles.rowSide}>
-        {value ? <Text style={styles.rowValue}>{value}</Text> : null}
-        {chevron ? <AppIcon name="chevronRight" color={palette.muted} size={16} /> : null}
-      </View>
-    </Pressable>
   );
 }
 
@@ -946,20 +839,6 @@ function ThemeRow({ value, onChange }: { value: ProfileThemeId; onChange: (id: P
   );
 }
 
-function Avatar({ size, color, uri }: { size: number; color: string; uri?: string | null }) {
-  const avatarRadius = size / 2;
-  if (uri) {
-    return (
-      <Image
-        source={{ uri }}
-        accessibilityIgnoresInvertColors
-        style={{ width: size, height: size, borderRadius: avatarRadius, backgroundColor: color }}
-      />
-    );
-  }
-  return <View style={{ width: size, height: size, borderRadius: avatarRadius, backgroundColor: color }} />;
-}
-
 function NicknameEditor({
   initial,
   onClose,
@@ -991,26 +870,8 @@ function NicknameEditor({
   );
 }
 
-function DateEditor({
-  title,
-  initial,
-  onClose,
-  onSave,
-}: {
-  title: string;
-  initial: Date;
-  onClose: () => void;
-  onSave: (value: Date) => void;
-}) {
-  const [value, setValue] = useState(initial);
-  return (
-    <SheetLayout title={title} canSave onClose={onClose} onSave={() => onSave(value)}>
-      <DateTimeField mode="date" value={value} onChange={setValue} accessibilityLabel={title} />
-    </SheetLayout>
-  );
-}
-
 const styles = StyleSheet.create({
+  ...settingsStyles,
   safe: {
     flex: 1,
     backgroundColor: palette.bg,
@@ -1208,33 +1069,6 @@ const styles = StyleSheet.create({
   connectLabelOff: {
     color: '#A39E96',
   },
-  group: {
-    gap: 8,
-  },
-  groupLabel: {
-    marginLeft: 4,
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
-    color: palette.muted,
-  },
-  card: {
-    paddingHorizontal: 16,
-    borderRadius: radius.lg,
-    backgroundColor: palette.surface,
-    boxShadow: shadow.card,
-  },
-  row: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  rowLine: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: palette.line,
-  },
   switchRow: {
     minHeight: 64,
     paddingVertical: 12,
@@ -1254,24 +1088,6 @@ const styles = StyleSheet.create({
   },
   staticValue: {
     flexShrink: 1,
-    fontSize: 14,
-    fontWeight: '500',
-    lineHeight: 20,
-    color: palette.muted,
-  },
-  rowLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    lineHeight: 20,
-    letterSpacing: -0.2,
-    color: palette.ink,
-  },
-  rowSide: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  rowValue: {
     fontSize: 14,
     fontWeight: '500',
     lineHeight: 20,

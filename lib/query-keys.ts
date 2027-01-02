@@ -2,6 +2,7 @@ export const queryKeys = {
   memos: (userId: string) => ['memos', userId] as const,
   buckets: (userId: string) => ['buckets', userId] as const,
   todos: (userId: string) => ['todos', userId] as const,
+  activeCouple: (userId: string | null) => ['activeCouple', userId] as const,
   coupleDate: (id: string) => ['coupleDate', id] as const,
   profile: (userId: string) => ['profile', userId] as const,
   invite: (userId: string) => ['invite', userId] as const,

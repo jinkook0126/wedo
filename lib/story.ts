@@ -152,7 +152,7 @@ export function mapStoryPost(
   }));
   const comments: StoryComment[] = sortComments(row.story_comments ?? []).map((comment) => ({
     id: comment.id,
-    author: nicknames.get(comment.user_id) ?? '',
+    author: nicknames.get(comment.user_id) ?? '이전 사용자',
     avatar: avatars.get(comment.user_id) ?? '',
     text: comment.body,
     createdAt: comment.created_at,

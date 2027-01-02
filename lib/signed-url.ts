@@ -27,3 +27,7 @@ export function writeCachedSignedUrl(bucket: string, path: string, url: string, 
     expiresAt: Date.now() + ttlSeconds * 1000,
   });
 }
+
+export function clearSignedUrls() {
+  cache.clear();
+}
