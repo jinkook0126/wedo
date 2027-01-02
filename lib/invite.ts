@@ -74,3 +74,8 @@ export function inviteConnectError(error: { message?: string } | null) {
   if (message.includes('이미 연결')) return '이미 연결되어 있어요';
   return '연결하지 못했어요. 코드를 다시 확인해 주세요';
 }
+
+export async function disconnectCouple(coupleId: string) {
+  const { error } = await supabase.rpc('disconnect_couple', { expected_couple_id: coupleId });
+  if (error) throw error;
+}
